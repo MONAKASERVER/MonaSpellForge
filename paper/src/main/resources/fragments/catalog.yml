@@ -80,3 +80,26 @@ fragments:
   TIMER: {category: LOGIC, max-level: 5, rarity: EPIC}
   PERIODIC_SIGNAL: {category: LOGIC, max-level: 5, rarity: EPIC}
   ARCSYS_CORE: {category: LOGIC, max-level: 5, rarity: LEGENDARY}
+  # X-MONA Tier II Unique Boss Fragments (18) & Armament Link Fragments (4)
+  ARMAMENT_SHIFT: {category: TRIGGER, max-level: 5, rarity: LEGENDARY}
+  ABSOLUTE_ZERO: {category: ELEMENT, max-level: 5, rarity: EPIC}
+  SOUL_FLAME: {category: ELEMENT, max-level: 5, rarity: EPIC}
+  GOLDEN_STAR: {category: ELEMENT, max-level: 5, rarity: EPIC}
+  STELLAR_CORE: {category: ELEMENT, max-level: 5, rarity: EPIC}
+  CARAMELIZE: {category: ELEMENT, max-level: 5, rarity: EPIC}
+  ECLIPSE: {category: ELEMENT, max-level: 5, rarity: EPIC}
+  STAR_CROWN: {category: SHAPE, max-level: 5, rarity: EPIC}
+  ADHESIVE_FIELD: {category: SHAPE, max-level: 5, rarity: EPIC}
+  CAUSAL_LINK: {category: TARGET, max-level: 5, rarity: EPIC}
+  FROST_SHATTER: {category: MODIFIER, max-level: 5, rarity: EPIC}
+  THERMAL_STOP: {category: MODIFIER, max-level: 5, rarity: EPIC}
+  SOUL_RELEASE: {category: MODIFIER, max-level: 5, rarity: EPIC}
+  ROYAL_AUTHORITY: {category: MODIFIER, max-level: 5, rarity: EPIC}
+  CRITICAL_FUSION: {category: MODIFIER, max-level: 5, rarity: EPIC}
+  THERMAL_REACTION: {category: MODIFIER, max-level: 5, rarity: EPIC}
+  PHANTOM_COPY: {category: MODIFIER, max-level: 5, rarity: EPIC}
+  DEFENSE_CONVERSION: {category: MODIFIER, max-level: 5, rarity: LEGENDARY}
+  CORE_OVERDRIVE: {category: MODIFIER, max-level: 5, rarity: LEGENDARY}
+  SOUL_STORAGE: {category: LOGIC, max-level: 5, rarity: EPIC}
+  DELAYED_DETONATION: {category: LOGIC, max-level: 5, rarity: EPIC}
+  CORE_LINK: {category: LOGIC, max-level: 5, rarity: LEGENDARY}

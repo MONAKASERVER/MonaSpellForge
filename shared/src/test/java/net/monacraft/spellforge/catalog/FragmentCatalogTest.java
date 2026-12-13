@@ -12,15 +12,15 @@ import static org.junit.jupiter.api.Assertions.*;
 class FragmentCatalogTest {
     @Test void catalogContainsAllUniqueDefinitions() {
         FragmentCatalog catalog = FragmentCatalog.defaults();
-        assertEquals(73, catalog.all().size());
+        assertEquals(95, catalog.all().size());
         assertEquals(5, catalog.get("ARCSYS_CORE").maxLevel());
         assertEquals("LEGENDARY", catalog.get("ARCSYS_CORE").rarity());
-        assertEquals(6, catalog.all().stream().filter(d -> d.category() == Category.TRIGGER).count());
-        assertEquals(12, catalog.all().stream().filter(d -> d.category() == Category.ELEMENT).count());
-        assertEquals(8, catalog.all().stream().filter(d -> d.category() == Category.SHAPE).count());
-        assertEquals(5, catalog.all().stream().filter(d -> d.category() == Category.TARGET).count());
-        assertEquals(15, catalog.all().stream().filter(d -> d.category() == Category.MODIFIER).count());
-        assertEquals(27, catalog.all().stream().filter(d -> d.category() == Category.LOGIC).count());
+        assertEquals(7, catalog.all().stream().filter(d -> d.category() == Category.TRIGGER).count());
+        assertEquals(18, catalog.all().stream().filter(d -> d.category() == Category.ELEMENT).count());
+        assertEquals(10, catalog.all().stream().filter(d -> d.category() == Category.SHAPE).count());
+        assertEquals(6, catalog.all().stream().filter(d -> d.category() == Category.TARGET).count());
+        assertEquals(24, catalog.all().stream().filter(d -> d.category() == Category.MODIFIER).count());
+        assertEquals(30, catalog.all().stream().filter(d -> d.category() == Category.LOGIC).count());
         catalog.all().forEach(definition -> {
             assertEquals(definition.maxLevel(), definition.levels().size());
             assertNotNull(definition.port(definition.ports().getFirst().id()));
@@ -40,7 +40,7 @@ class FragmentCatalogTest {
                 new LevelParameters(10 * level, level, 100 - level, 20 * level, 5 * level));
         FragmentCatalog configured = base.withArcSysCoreLevels(levels);
         assertEquals(base.ids(), configured.ids());
-        assertEquals(73, configured.all().size());
+        assertEquals(95, configured.all().size());
         assertEquals(100.0, configured.get("ARCSYS_CORE").levels().get(5).manaCost());
         assertEquals(25, configured.get("ARCSYS_CORE").levels().get(5).runtimeCost());
     }

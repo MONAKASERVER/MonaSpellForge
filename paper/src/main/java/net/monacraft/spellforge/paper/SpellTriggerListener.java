@@ -21,6 +21,6 @@ final class SpellTriggerListener implements Listener {
     @EventHandler(ignoreCancelled=true,priority=EventPriority.MONITOR) public void damage(EntityDamageEvent e){if(e.getEntity() instanceof Player p)cast(p,"DAMAGE_TAKEN");}
     @EventHandler(ignoreCancelled=true,priority=EventPriority.MONITOR) public void land(PlayerMoveEvent e){Player p=e.getPlayer();if(e.getFrom().getY()!=e.getTo().getY()&&p.isOnGround()&&p.getFallDistance()>2)cast(p,"LAND");}
     @EventHandler(ignoreCancelled=true,priority=EventPriority.MONITOR) public void projectile(ProjectileHitEvent e){if(e.getEntity().getShooter() instanceof Player p)cast(p,"PROJECTILE_HIT");}
-    @EventHandler(priority=EventPriority.MONITOR) public void kill(EntityDeathEvent e){if(e.getEntity().getKiller() instanceof Player p)cast(p,"KILL_CONFIRM");}
+    @EventHandler(priority=EventPriority.MONITOR) public void kill(EntityDeathEvent e){if(e.getEntity().getKiller() instanceof Player p){spells.recordSoulKill(p,e.getEntity());cast(p,"KILL_CONFIRM");}}
     @EventHandler public void quit(PlayerQuitEvent e){spells.cancel(e.getPlayer().getUniqueId());debounce.keySet().removeIf(k->k.startsWith(e.getPlayer().getUniqueId().toString()));}
 }

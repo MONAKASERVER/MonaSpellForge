@@ -47,6 +47,16 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
             .create();
     private final Map<UUID, String> sessions = new ConcurrentHashMap<>();
     private final Map<UUID, Rate> rates = new ConcurrentHashMap<>();
+    private final Map<UUID, Boolean> clientSupports95 = new ConcurrentHashMap<>();
+    private static final Set<String> EXTENDED_95_FRAGMENT_IDS = Set.of(
+            "ABSOLUTE_ZERO", "FROST_SHATTER", "THERMAL_STOP",
+            "SOUL_FLAME", "SOUL_STORAGE", "SOUL_RELEASE",
+            "GOLDEN_STAR", "ROYAL_AUTHORITY", "STAR_CROWN",
+            "STELLAR_CORE", "DELAYED_DETONATION", "CRITICAL_FUSION",
+            "CARAMELIZE", "ADHESIVE_FIELD", "THERMAL_REACTION",
+            "ECLIPSE", "PHANTOM_COPY", "CAUSAL_LINK",
+            "ARMAMENT_SHIFT", "CORE_LINK", "DEFENSE_CONVERSION", "CORE_OVERDRIVE"
+    );
 
     ProtocolBridge(Plugin plugin, CircuitService circuits, FragmentService fragments, CircuitEmbeddingService embedding,
                    SpellDatabase database, DefaultSpellService spells, ArcSysService arcSys) {
@@ -76,6 +86,7 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
         UUID playerId = event.getPlayer().getUniqueId();
         sessions.remove(playerId);
         rates.remove(playerId);
+        clientSupports95.remove(playerId);
     }
 
     @Override
@@ -84,6 +95,8 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
         try {
             SpellForgeProtocol.Frame frame = SpellForgeProtocol.decode(bytes);
             if (frame.type() == SpellForgeProtocol.Type.HELLO) {
+                String hello = frame.payload() == null ? "" : frame.payload();
+                clientSupports95.put(player.getUniqueId(), hello.contains("fragments=95"));
                 send(player, new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.HELLO_ACK, frame.requestId(),
                         "", null, 0, "1"));
                 return;
@@ -217,9 +230,32 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
     }
 
     private void sendEditorData(Player player, String token, Circuit circuit) {
-        EditorPalette palette = new EditorPalette(ownedFragments(player));
+        List<OwnedFragment> all = ownedFragments(player);
+        boolean supports95 = Boolean.TRUE.equals(clientSupports95.get(player.getUniqueId()));
+        List<OwnedFragment> visible = all;
+        int hiddenExtended = 0;
+        if (!supports95) {
+            visible = new ArrayList<>(all.size());
+            for (OwnedFragment f : all) {
+                if (EXTENDED_95_FRAGMENT_IDS.contains(f.fragmentId())) {
+                    hiddenExtended++;
+                } else {
+                    visible.add(f);
+                }
+            }
+            if (hiddenExtended > 0) {
+                player.sendMessage("§e[MonaSpellForge] §f新欠片 " + hiddenExtended
+                        + "個はクライアントMod(alpha.14)へ更新するか §b/msf gui §f(サーバーGUI) で配置できます。");
+            }
+        }
+        EditorPalettePayload.Result result = EditorPalettePayload.fit(visible, gson, 23_000);
+        if (result.compacted()) {
+            plugin.getLogger().info("Compacted editor palette for " + player.getName()
+                    + ": " + result.included() + "/" + result.total() + " fragments, "
+                    + result.groups() + " type/level groups, " + result.bytes() + " bytes");
+        }
         send(player, new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.EDITOR_DATA, UUID.randomUUID(), token,
-                circuit.circuitId(), circuit.revision(), gson.toJson(palette)));
+                circuit.circuitId(), circuit.revision(), result.payload()));
     }
 
     private List<OwnedFragment> ownedFragments(Player player) {

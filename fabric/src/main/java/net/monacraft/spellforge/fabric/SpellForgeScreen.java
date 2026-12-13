@@ -220,6 +220,7 @@ public final class SpellForgeScreen extends Screen {
         try {
             EditorPalette data = MonaSpellForgeClient.fromJson(payload, EditorPalette.class);
             palette = data.fragments().stream()
+                    .filter(item -> definition(item.fragmentId()) != null)
                     .sorted(Comparator.comparingInt((OwnedFragment item) -> definition(item.fragmentId()).category().ordinal())
                             .thenComparing(item -> FragmentPresentation.get(item.fragmentId()).plainName())
                             .thenComparingInt(OwnedFragment::level))

@@ -78,7 +78,7 @@ public final class MonaSpellForgePlugin extends JavaPlugin {
             Bukkit.getScheduler().runTaskTimer(this,()->editor.cleanup(getConfig().getLong("editor.session-timeout-seconds",900)*1000L),1200L,1200L);
             Bukkit.getScheduler().runTaskTimer(this,()->database.cleanupExpiredArcState(System.currentTimeMillis(),1000),1200L,1200L);
             Bukkit.getScheduler().runTaskTimer(this,arcRuntime::tick,1L,1L);
-            getLogger().info("MonaSpellForge enabled: 73 fragments, protocol v1, database ready; ARCSYS_CORE=" + (arcCores.enabled() ? "enabled" : "disabled"));
+            getLogger().info("MonaSpellForge enabled: " + catalog.all().size() + " fragments, protocol v1, database ready; ARCSYS_CORE=" + (arcCores.enabled() ? "enabled" : "disabled"));
         } catch (Exception error) {
             getLogger().severe("MonaSpellForge could not start: "+error.getMessage());error.printStackTrace();Bukkit.getPluginManager().disablePlugin(this);
         }

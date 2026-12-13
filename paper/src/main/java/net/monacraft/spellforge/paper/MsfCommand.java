@@ -18,6 +18,7 @@ final class MsfCommand implements CommandExecutor, TabCompleter {
         if(args.length==0){help(sender);return true;}
         switch(args[0].toLowerCase(Locale.ROOT)){
             case "open","editor"->{if(sender instanceof Player p&&!bridge.openModEditor(p))editor.open(p);else if(!(sender instanceof Player))sender.sendMessage("Player only");}
+            case "gui"->{if(sender instanceof Player p)editor.open(p);else sender.sendMessage("Player only");}
             case "web"->{if(sender instanceof Player p)webEditor.pair(p);else sender.sendMessage("Player only");}
             case "spell"->spell(sender,args);
             case "arc"->arc(sender,args);

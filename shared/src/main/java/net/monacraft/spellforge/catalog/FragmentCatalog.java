@@ -6,16 +6,41 @@ import net.monacraft.spellforge.model.SpellModel.*;
 import java.util.*;
 
 public final class FragmentCatalog {
-    public static final List<String> TRIGGERS = List.of("RIGHT_CLICK", "SNEAK", "DAMAGE_TAKEN", "LAND", "PROJECTILE_HIT", "KILL_CONFIRM");
-    public static final List<String> ELEMENTS = List.of("FIRE", "ICE", "WIND", "EARTH", "LIGHTNING", "WATER", "LIGHT", "DARK", "POISON", "GRAVITY", "HEAL", "ARCANE");
-    public static final List<String> SHAPES = List.of("PROJECTILE", "BEAM", "WAVE", "BURST", "BARRIER", "RING", "LINE", "SIGIL");
-    public static final List<String> TARGETS = List.of("LOOK_TARGET", "NEAREST_ENEMY", "AREA_TARGETS", "SELF", "ALLIES");
-    public static final List<String> MODIFIERS = List.of("POWER", "VELOCITY", "RANGE", "DURATION", "PIERCE", "HOMING", "SPLIT", "AREA_SCALE", "EFFICIENCY",
-            "AMPLIFY_X2", "AMPLIFY_X3", "AMPLIFY_X4", "CIRCUIT_SPEED", "ARMOR_PENETRATION", "TRUE_DAMAGE");
-    public static final List<String> LOGIC = List.of("FORK", "MERGE_ANY", "MERGE_ALL", "IF", "AND", "OR", "NOT", "DELAY", "REPEAT", "COMPARE",
+    public static final int EXPECTED_FRAGMENT_COUNT = 95;
+
+    public static final List<String> TRIGGERS = List.of(
+            "RIGHT_CLICK", "SNEAK", "DAMAGE_TAKEN", "LAND", "PROJECTILE_HIT", "KILL_CONFIRM",
+            "ARMAMENT_SHIFT");
+    public static final List<String> ELEMENTS = List.of(
+            "FIRE", "ICE", "WIND", "EARTH", "LIGHTNING", "WATER", "LIGHT", "DARK", "POISON", "GRAVITY", "HEAL", "ARCANE",
+            "ABSOLUTE_ZERO", "SOUL_FLAME", "GOLDEN_STAR", "STELLAR_CORE", "CARAMELIZE", "ECLIPSE");
+    public static final List<String> SHAPES = List.of(
+            "PROJECTILE", "BEAM", "WAVE", "BURST", "BARRIER", "RING", "LINE", "SIGIL",
+            "STAR_CROWN", "ADHESIVE_FIELD");
+    public static final List<String> TARGETS = List.of(
+            "LOOK_TARGET", "NEAREST_ENEMY", "AREA_TARGETS", "SELF", "ALLIES",
+            "CAUSAL_LINK");
+    public static final List<String> MODIFIERS = List.of(
+            "POWER", "VELOCITY", "RANGE", "DURATION", "PIERCE", "HOMING", "SPLIT", "AREA_SCALE", "EFFICIENCY",
+            "AMPLIFY_X2", "AMPLIFY_X3", "AMPLIFY_X4", "CIRCUIT_SPEED", "ARMOR_PENETRATION", "TRUE_DAMAGE",
+            "FROST_SHATTER", "THERMAL_STOP", "SOUL_RELEASE", "ROYAL_AUTHORITY", "CRITICAL_FUSION",
+            "THERMAL_REACTION", "PHANTOM_COPY", "DEFENSE_CONVERSION", "CORE_OVERDRIVE");
+    public static final List<String> LOGIC = List.of(
+            "FORK", "MERGE_ANY", "MERGE_ALL", "IF", "AND", "OR", "NOT", "DELAY", "REPEAT", "COMPARE",
             "MOB_SENSOR", "AUTOMATION", "CHAIN", "CALL", "SPELL_VARIABLE", "COUNTER", "MAGIC_GATE", "SEQUENCE", "CHAOS", "MEMORY_CORE",
             "RETURN_CIRCUIT", "PARALLEL", "MULTI_BRANCH", "ENVIRONMENT_OBSERVER", "TIMER", "PERIODIC_SIGNAL",
-            "ARCSYS_CORE");
+            "ARCSYS_CORE",
+            "SOUL_STORAGE", "DELAYED_DETONATION", "CORE_LINK");
+
+    public static final Set<String> XMONA_TIER2_IDS = Set.of(
+            "ABSOLUTE_ZERO", "FROST_SHATTER", "THERMAL_STOP",
+            "SOUL_FLAME", "SOUL_STORAGE", "SOUL_RELEASE",
+            "GOLDEN_STAR", "ROYAL_AUTHORITY", "STAR_CROWN",
+            "STELLAR_CORE", "DELAYED_DETONATION", "CRITICAL_FUSION",
+            "CARAMELIZE", "ADHESIVE_FIELD", "THERMAL_REACTION",
+            "ECLIPSE", "PHANTOM_COPY", "CAUSAL_LINK",
+            "ARMAMENT_SHIFT", "CORE_LINK", "DEFENSE_CONVERSION", "CORE_OVERDRIVE"
+    );
 
     private final Map<String, FragmentDefinition> definitions;
     private final long version;
@@ -25,7 +50,7 @@ public final class FragmentCatalog {
         for (FragmentDefinition definition : definitions) {
             if (map.putIfAbsent(definition.id(), definition) != null) throw new IllegalArgumentException("Duplicate fragment: " + definition.id());
         }
-        if (map.size() != 73) throw new IllegalArgumentException("Catalog must contain exactly 73 fragments, got " + map.size());
+        if (map.size() != EXPECTED_FRAGMENT_COUNT) throw new IllegalArgumentException("Catalog must contain exactly " + EXPECTED_FRAGMENT_COUNT + " fragments, got " + map.size());
         this.definitions = Map.copyOf(map);
         this.version = version;
     }
@@ -49,22 +74,25 @@ public final class FragmentCatalog {
     }
 
     public static FragmentCatalog defaults() {
-        List<FragmentDefinition> all = new ArrayList<>(73);
-        TRIGGERS.forEach(id -> all.add(definition(id, Category.TRIGGER, 3)));
-        ELEMENTS.forEach(id -> all.add(definition(id, Category.ELEMENT, switch (id) { case "GRAVITY", "HEAL", "ARCANE" -> 5; default -> 4; })));
-        SHAPES.forEach(id -> all.add(definition(id, Category.SHAPE, switch (id) { case "PROJECTILE", "BURST" -> 5; default -> 4; })));
-        TARGETS.forEach(id -> all.add(definition(id, Category.TARGET, 3)));
+        List<FragmentDefinition> all = new ArrayList<>(EXPECTED_FRAGMENT_COUNT);
+        TRIGGERS.forEach(id -> all.add(definition(id, Category.TRIGGER, XMONA_TIER2_IDS.contains(id) ? 5 : 3)));
+        ELEMENTS.forEach(id -> all.add(definition(id, Category.ELEMENT,
+                XMONA_TIER2_IDS.contains(id) ? 5 : switch (id) { case "GRAVITY", "HEAL", "ARCANE" -> 5; default -> 4; })));
+        SHAPES.forEach(id -> all.add(definition(id, Category.SHAPE,
+                XMONA_TIER2_IDS.contains(id) ? 5 : switch (id) { case "PROJECTILE", "BURST" -> 5; default -> 4; })));
+        TARGETS.forEach(id -> all.add(definition(id, Category.TARGET, XMONA_TIER2_IDS.contains(id) ? 5 : 3)));
         MODIFIERS.forEach(id -> all.add(definition(id, Category.MODIFIER, id.equals("CIRCUIT_SPEED") ? 4 : 5)));
         LOGIC.forEach(id -> all.add(definition(id, Category.LOGIC, switch (id) {
-            case "ARCSYS_CORE" -> 5;
+            case "ARCSYS_CORE", "SOUL_STORAGE", "DELAYED_DETONATION", "CORE_LINK" -> 5;
             case "REPEAT", "DELAY", "FORK", "TIMER", "PERIODIC_SIGNAL", "RETURN_CIRCUIT" -> 5;
             default -> 3;
         })));
-        return new FragmentCatalog(all, 5);
+        return new FragmentCatalog(all, 6);
     }
 
     private static FragmentDefinition definition(String id, Category category, int maxLevel) {
         if (id.equals("ARCSYS_CORE")) return arcSysCoreDefinition();
+        if (XMONA_TIER2_IDS.contains(id)) return xmonaTier2Definition(id, category);
         List<PortDefinition> ports = portsFor(id, category);
         Map<Integer, LevelParameters> levels = new LinkedHashMap<>();
         double basePower = switch (category) { case ELEMENT -> 8; case SHAPE -> 2; case MODIFIER -> 1.15; default -> 1; };
@@ -90,6 +118,71 @@ public final class FragmentCatalog {
         }
         String rarity = switch (maxLevel) { case 5 -> "EPIC"; case 4 -> "RARE"; default -> "UNCOMMON"; };
         return new FragmentDefinition(id, category, maxLevel, ports, levels, rarity, materialFor(category), "");
+    }
+
+    private static FragmentDefinition xmonaTier2Definition(String id, Category category) {
+        List<PortDefinition> ports = portsFor(id, category);
+        Map<Integer, LevelParameters> levels = new LinkedHashMap<>();
+        double[] power = switch (id) {
+            case "ABSOLUTE_ZERO" -> new double[]{10, 15, 20, 25, 35};
+            case "FROST_SHATTER" -> new double[]{0.15, 0.25, 0.35, 0.50, 0.70};
+            case "THERMAL_STOP" -> new double[]{0.10, 0.15, 0.20, 0.25, 0.35};
+            case "SOUL_FLAME" -> new double[]{9, 11, 13.5, 16, 19};
+            case "SOUL_STORAGE" -> new double[]{3, 5, 8, 12, 20};
+            case "SOUL_RELEASE" -> new double[]{0.03, 0.04, 0.05, 0.06, 0.08};
+            case "GOLDEN_STAR" -> new double[]{1.10, 1.20, 1.30, 1.40, 1.50};
+            case "ROYAL_AUTHORITY" -> new double[]{0.02, 0.03, 0.04, 0.05, 0.06};
+            case "STAR_CROWN" -> new double[]{2, 3, 4, 5, 6};
+            case "STELLAR_CORE" -> new double[]{1.15, 1.25, 1.35, 1.45, 1.60};
+            case "DELAYED_DETONATION" -> new double[]{0.5, 1.0, 2.0, 3.0, 5.0};
+            case "CRITICAL_FUSION" -> new double[]{0.20, 0.35, 0.50, 0.75, 1.00};
+            case "CARAMELIZE" -> new double[]{10, 15, 20, 25, 35};
+            case "ADHESIVE_FIELD" -> new double[]{2, 3, 4, 5, 6};
+            case "THERMAL_REACTION" -> new double[]{0.15, 0.25, 0.35, 0.50, 0.75};
+            case "ECLIPSE" -> new double[]{1.10, 1.20, 1.30, 1.40, 1.50};
+            case "PHANTOM_COPY" -> new double[]{0.10, 0.20, 0.30, 0.40, 0.50};
+            case "CAUSAL_LINK" -> new double[]{2, 3, 4, 5, 6};
+            case "ARMAMENT_SHIFT" -> new double[]{5.0, 4.0, 3.0, 2.0, 1.0};
+            case "CORE_LINK" -> new double[]{0.20, 0.30, 0.40, 0.50, 0.60};
+            case "DEFENSE_CONVERSION" -> new double[]{0.10, 0.15, 0.20, 0.25, 0.30};
+            case "CORE_OVERDRIVE" -> new double[]{0.15, 0.25, 0.35, 0.50, 0.75};
+            default -> new double[]{1, 2, 3, 4, 5};
+        };
+        double[] duration = switch (id) {
+            case "SOUL_FLAME" -> new double[]{2.0, 3.0, 4.0, 5.0, 6.0};
+            case "DELAYED_DETONATION" -> new double[]{0.5, 1.0, 2.0, 3.0, 5.0};
+            case "ARMAMENT_SHIFT" -> new double[]{5.0, 4.0, 3.0, 2.0, 1.0};
+            case "ADHESIVE_FIELD" -> new double[]{4.0, 5.0, 6.0, 7.0, 8.0};
+            case "CAUSAL_LINK" -> new double[]{5.0, 6.0, 7.0, 8.0, 8.0};
+            default -> new double[]{3.0, 4.0, 5.0, 6.0, 7.0};
+        };
+        double[] range = switch (id) {
+            case "ADHESIVE_FIELD" -> new double[]{2.0, 3.0, 4.0, 5.0, 6.0};
+            case "CAUSAL_LINK" -> new double[]{8.0, 9.0, 10.0, 11.0, 12.0};
+            case "STAR_CROWN" -> new double[]{14.0, 16.0, 18.0, 20.0, 22.0};
+            default -> new double[]{16.0, 20.0, 24.0, 28.0, 32.0};
+        };
+        double[] mana = switch (id) {
+            case "CORE_LINK" -> new double[]{0, 0, 0, 0, 0};
+            case "ARMAMENT_SHIFT" -> new double[]{6, 8, 10, 12, 16};
+            case "SOUL_STORAGE" -> new double[]{8, 10, 12, 15, 20};
+            case "DELAYED_DETONATION" -> new double[]{10, 12, 14, 16, 20};
+            case "STELLAR_CORE", "PHANTOM_COPY" -> new double[]{26, 34, 42, 52, 64};
+            default -> new double[]{18, 24, 32, 42, 52};
+        };
+        int[] runtime = switch (id) {
+            case "ARMAMENT_SHIFT", "DELAYED_DETONATION" -> new int[]{4, 5, 6, 8, 10};
+            case "SOUL_STORAGE", "CORE_LINK" -> new int[]{5, 6, 8, 10, 12};
+            case "STELLAR_CORE", "PHANTOM_COPY", "CRITICAL_FUSION", "CORE_OVERDRIVE" -> new int[]{12, 16, 22, 28, 36};
+            default -> new int[]{8, 11, 15, 20, 26};
+        };
+        for (int lv = 1; lv <= 5; lv++) {
+            levels.put(lv, new LevelParameters(power[lv - 1], range[lv - 1], duration[lv - 1], mana[lv - 1], runtime[lv - 1]));
+        }
+        boolean isLink = id.equals("ARMAMENT_SHIFT") || id.equals("CORE_LINK")
+                || id.equals("DEFENSE_CONVERSION") || id.equals("CORE_OVERDRIVE");
+        return new FragmentDefinition(id, category, 5, ports, levels,
+                isLink ? "LEGENDARY" : "EPIC", materialFor(category), "");
     }
 
     private static FragmentDefinition arcSysCoreDefinition() {
@@ -158,6 +251,10 @@ public final class FragmentCatalog {
                     new PortDefinition("value_out", PortType.NUMBER, Direction.OUTPUT, Multiplicity.MANY));
             case "COUNTER", "MEMORY_CORE", "RETURN_CIRCUIT" -> List.of(execIn, execOut,
                     new PortDefinition("value", PortType.NUMBER, Direction.OUTPUT, Multiplicity.MANY));
+            case "SOUL_STORAGE" -> List.of(execIn, execOut,
+                    new PortDefinition("souls", PortType.NUMBER, Direction.OUTPUT, Multiplicity.MANY));
+            case "CORE_LINK" -> List.of(execIn, execOut,
+                    new PortDefinition("energy", PortType.NUMBER, Direction.OUTPUT, Multiplicity.MANY));
             case "MAGIC_GATE" -> List.of(execIn,
                     new PortDefinition("condition", PortType.BOOLEAN, Direction.INPUT, Multiplicity.ZERO), execOut);
             case "CHAOS" -> List.of(execIn,

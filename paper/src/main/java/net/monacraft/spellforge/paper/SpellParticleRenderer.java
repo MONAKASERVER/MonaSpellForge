@@ -55,6 +55,11 @@ final class SpellParticleRenderer {
             case "RING" -> rings(budget, style, caster.getLocation().add(0, 0.18, 0), plan.radius(), plan);
             case "LINE" -> lineShape(budget, style, origin, focus, forward, plan);
             case "SIGIL" -> sigil(budget, style, focus.clone().add(0, 0.08, 0), plan.radius(), plan);
+            case "STAR_CROWN" -> {
+                rings(budget, style, caster.getLocation().add(0, 1.9, 0), 1.6, plan);
+                projectile(budget, style, origin, focus, forward, plan, targets);
+            }
+            case "ADHESIVE_FIELD" -> sigil(budget, style, focus.clone().add(0, 0.08, 0), plan.radius(), plan);
             default -> burst(budget, style, focus, plan.radius(), plan);
         }
         if (plan.chain() && targets.size() > 1) chain(budget, style, caster, targets, plan);
@@ -266,6 +271,12 @@ final class SpellParticleRenderer {
             case "POISON" -> new ElementStyle(Color.fromRGB(92, 210, 35), Particle.WITCH, dustSize);
             case "GRAVITY" -> new ElementStyle(Color.fromRGB(145, 42, 220), Particle.PORTAL, dustSize);
             case "HEAL" -> new ElementStyle(Color.fromRGB(90, 255, 145), Particle.HEART, dustSize);
+            case "ABSOLUTE_ZERO" -> new ElementStyle(Color.fromRGB(160, 240, 255), Particle.SNOWFLAKE, dustSize);
+            case "SOUL_FLAME" -> new ElementStyle(Color.fromRGB(65, 235, 210), Particle.SOUL_FIRE_FLAME, dustSize);
+            case "GOLDEN_STAR" -> new ElementStyle(Color.fromRGB(255, 215, 70), Particle.END_ROD, dustSize);
+            case "STELLAR_CORE" -> new ElementStyle(Color.fromRGB(255, 125, 35), Particle.FLAME, dustSize);
+            case "CARAMELIZE" -> new ElementStyle(Color.fromRGB(245, 165, 45), Particle.DRIPPING_HONEY, dustSize);
+            case "ECLIPSE" -> new ElementStyle(Color.fromRGB(185, 85, 255), Particle.PORTAL, dustSize);
             default -> new ElementStyle(Color.fromRGB(225, 90, 255), Particle.ENCHANT, dustSize);
         };
     }
