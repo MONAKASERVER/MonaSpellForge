@@ -85,6 +85,23 @@ final class DefaultFragmentService implements FragmentService {
     }
 
     @Override public FragmentDefinition getDefinition(String fragmentId) { return catalog.get(fragmentId); }
+    List<String> rarityTiers() {
+        return catalog.all().stream().map(FragmentDefinition::rarity).distinct()
+                .sorted(Comparator.comparingInt(DefaultFragmentService::rarityOrder)).toList();
+    }
+    FragmentDefinition randomDefinition(String rarity, int level) {
+        if (rarity == null || level < 1 || level > 5) return null;
+        List<FragmentDefinition> eligible = catalog.all().stream()
+                .filter(definition -> definition.rarity().equalsIgnoreCase(rarity.trim()))
+                .filter(definition -> level <= definition.maxLevel())
+                .sorted(Comparator.comparing(FragmentDefinition::id)).toList();
+        return eligible.isEmpty() ? null : eligible.get(java.util.concurrent.ThreadLocalRandom.current().nextInt(eligible.size()));
+    }
+    private static int rarityOrder(String rarity) {
+        return switch (rarity.toUpperCase(Locale.ROOT)) {
+            case "COMMON" -> 0; case "UNCOMMON" -> 1; case "RARE" -> 2; case "EPIC" -> 3; case "LEGENDARY" -> 4; default -> 5;
+        };
+    }
     @Override public int getLevel(ItemStack item) { ValidationResult result = validateItem(item, null); return result.valid() ? result.instance().level() : 0; }
 
     UUID instanceIdUnchecked(ItemStack item) {
@@ -112,6 +129,7 @@ final class DefaultFragmentService implements FragmentService {
                 LEGACY.deserialize("&7原典識別: &f" + definition.id()),
                 LEGACY.deserialize("&b階位: &fLv." + level + " &8/ &7" + definition.maxLevel()),
                 LEGACY.deserialize("&6系統: &f" + FragmentPresentation.categoryName(definition.category())),
+                LEGACY.deserialize("&dレアリティ: &f" + definition.rarity()),
                 LEGACY.deserialize("&7" + presentation.description()),
                 LEGACY.deserialize("&9消費魔力: &f" + (int) Math.ceil(parameters.manaCost()) + " &8| &e実行負荷: &f" + parameters.runtimeCost()),
                 LEGACY.deserialize("&8個体識別: " + instanceId.toString().substring(0, 8))

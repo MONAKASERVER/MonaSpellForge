@@ -37,26 +37,30 @@ final class SpellParticleRenderer {
 
     void render(Player caster, CompiledSpell spell, String element, String shape, double range, double radius,
                 double powerMultiplier, List<LivingEntity> targets) {
+        render(caster, spell, element, shape, range, radius, powerMultiplier, targets, null);
+    }
+    void render(Player caster, CompiledSpell spell, String element, String shape, double range, double radius,
+                double powerMultiplier, List<LivingEntity> targets, Location placedOrigin) {
         if (!enabled || !caster.isOnline()) return;
         Map<String, Integer> levels = levels(spell);
         VisualPlan plan = plan(levels, element, shape, range, radius, powerMultiplier, maxParticles,
                 currentTps() < degradedTps ? degradedMultiplier : 1.0);
         ParticleBudget budget = new ParticleBudget(caster.getWorld(), plan.particleBudget());
         ElementStyle style = style(element, plan.dustSize());
-        Location origin = caster.getEyeLocation().clone().add(0, -0.12, 0);
+        Location origin = placedOrigin == null ? caster.getEyeLocation().clone().add(0, -0.12, 0) : placedOrigin.clone();
         Vector forward = origin.getDirection().clone().normalize();
-        Location focus = focus(caster, origin, forward, plan.range(), targets);
+        Location focus = placedOrigin == null ? focus(caster, origin, forward, plan.range(), targets) : placedOrigin.clone();
 
         switch (shape) {
             case "PROJECTILE" -> projectile(budget, style, origin, focus, forward, plan, targets);
             case "BEAM" -> beam(budget, style, origin, focus, forward, plan);
             case "WAVE" -> wave(budget, style, origin, forward, plan);
-            case "BARRIER" -> sphere(budget, style, caster.getLocation().add(0, 1.05, 0), plan.radius(), plan);
-            case "RING" -> rings(budget, style, caster.getLocation().add(0, 0.18, 0), plan.radius(), plan);
+            case "BARRIER" -> sphere(budget, style, placedOrigin == null ? caster.getLocation().add(0, 1.05, 0) : origin.clone(), plan.radius(), plan);
+            case "RING" -> rings(budget, style, placedOrigin == null ? caster.getLocation().add(0, 0.18, 0) : origin.clone(), plan.radius(), plan);
             case "LINE" -> lineShape(budget, style, origin, focus, forward, plan);
             case "SIGIL" -> sigil(budget, style, focus.clone().add(0, 0.08, 0), plan.radius(), plan);
             case "STAR_CROWN" -> {
-                rings(budget, style, caster.getLocation().add(0, 1.9, 0), 1.6, plan);
+                rings(budget, style, placedOrigin == null ? caster.getLocation().add(0, 1.9, 0) : origin.clone().add(0, 1.9, 0), 1.6, plan);
                 projectile(budget, style, origin, focus, forward, plan, targets);
             }
             case "ADHESIVE_FIELD" -> sigil(budget, style, focus.clone().add(0, 0.08, 0), plan.radius(), plan);

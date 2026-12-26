@@ -17,6 +17,17 @@ class SpellForgeProtocolTest {
         assertThrows(IOException.class, () -> SpellForgeProtocol.decode(new byte[SpellForgeProtocol.MAX_PACKET_BYTES + 1]));
     }
 
+    @Test void equipmentExtensionPreservesOldClientOrdinalsAndJapanesePayload() throws Exception {
+        assertEquals(23, SpellForgeProtocol.Type.ARC_FILE_IMPORT_RESULT.ordinal());
+        assertEquals(24, SpellForgeProtocol.Type.EQUIPMENT_RING_REQ.ordinal());
+        for (var type : new SpellForgeProtocol.Type[]{SpellForgeProtocol.Type.EQUIPMENT_MANAGE_REQ,
+                SpellForgeProtocol.Type.EQUIPMENT_MANAGE_ACTION, SpellForgeProtocol.Type.EQUIPMENT_MANAGE_DATA}) {
+            var frame = new SpellForgeProtocol.Frame(type, UUID.randomUUID(), "equipment-session", null, 0,
+                    "{\"instanceId\":\"wand-1\",\"name\":\"星辰の炎\",\"action\":\"bind\"}");
+            assertEquals(frame, SpellForgeProtocol.decode(SpellForgeProtocol.encode(frame)));
+        }
+    }
+
     @Test void editorDataWasAppendedWithoutChangingExistingOrdinals() throws Exception {
         assertEquals(2, SpellForgeProtocol.Type.OPEN_EDITOR.ordinal());
         assertEquals(11, SpellForgeProtocol.Type.PING.ordinal());

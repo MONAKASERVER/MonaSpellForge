@@ -48,5 +48,11 @@ final class ManaService implements AutoCloseable {
         double capacityNow = capacity(player);
         mana.compute(player.getUniqueId(), (id, value) -> Math.min(capacityNow, (value == null ? capacityNow : value) + amount));
     }
+    void restore(Player player, double amount) {
+        if (amount <= 0) return;
+        double capacityNow = capacity(player);
+        mana.compute(player.getUniqueId(), (id, value) -> Math.min(capacityNow,
+                (value == null ? capacityNow : value) + amount));
+    }
     @Override public void close() { task.cancel(); mana.clear(); }
 }

@@ -13,4 +13,5 @@ run/
 node_modules/
 *.tsbuildinfo
 *.vsix
+artifacts/
 

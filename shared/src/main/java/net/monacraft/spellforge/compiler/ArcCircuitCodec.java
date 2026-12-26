@@ -91,7 +91,7 @@ public final class ArcCircuitCodec {
         try {
             DataInputStream in = new DataInputStream(new ByteArrayInputStream(payload));
             if (in.readInt() != SCHEMA) throw new IllegalArgumentException("unsupported circuit schema");
-            String name = read(in); int nodeCount = bounded(in.readInt(), CircuitCompiler.MAX_NODES, "nodes");
+            String name = read(in); int nodeCount = bounded(in.readInt(), 4096, "nodes");
             List<PortableNode> nodes = new ArrayList<>(nodeCount);
             for (int i = 0; i < nodeCount; i++) {
                 String key = read(in), fragment = read(in); int level = bounded(in.readInt(), 255, "level");
@@ -102,7 +102,7 @@ public final class ArcCircuitCodec {
                 if (!Double.isFinite(x) || !Double.isFinite(y)) throw new IllegalArgumentException("invalid coordinate");
                 nodes.add(new PortableNode(key, fragment, level, parameters, x, y));
             }
-            int edgeCount = bounded(in.readInt(), CircuitCompiler.MAX_EDGES, "edges");
+            int edgeCount = bounded(in.readInt(), 16384, "edges");
             List<PortableEdge> edges = new ArrayList<>(edgeCount);
             for (int i = 0; i < edgeCount; i++) edges.add(new PortableEdge(read(in), read(in), read(in), read(in)));
             if (in.available() != 0) throw new IllegalArgumentException("trailing circuit data");

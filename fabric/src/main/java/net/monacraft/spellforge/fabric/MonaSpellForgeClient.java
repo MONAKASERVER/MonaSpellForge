@@ -5,7 +5,13 @@ import com.google.gson.GsonBuilder;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.resources.Identifier;
+import com.mojang.blaze3d.platform.InputConstants;
 import net.monacraft.spellforge.model.SpellModel.Circuit;
 import net.monacraft.spellforge.model.SpellModel.CircuitLibrary;
 import net.monacraft.spellforge.protocol.SpellForgeProtocol;
@@ -14,34 +20,63 @@ import java.time.Instant;
 
 public final class MonaSpellForgeClient implements ClientModInitializer {
     private static final Gson GSON=new GsonBuilder().registerTypeAdapter(Instant.class,(com.google.gson.JsonSerializer<Instant>)(value,type,context)->new com.google.gson.JsonPrimitive(value.toEpochMilli())).registerTypeAdapter(Instant.class,(com.google.gson.JsonDeserializer<Instant>)(json,type,context)->Instant.ofEpochMilli(json.getAsLong())).create();
+    private static final KeyMapping.Category CATEGORY = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("monaspellforge", "controls"));
+    private static KeyMapping radialKey;
+    private static volatile String sessionToken = "";
     @Override public void onInitializeClient(){
+        radialKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.monaspellforge.radial_select", InputConstants.Type.KEYSYM, InputConstants.KEY_R, CATEGORY));
         PayloadTypeRegistry.serverboundPlay().register(BridgePayload.TYPE,BridgePayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(BridgePayload.TYPE,BridgePayload.CODEC);
         ClientPlayNetworking.registerGlobalReceiver(BridgePayload.TYPE,(payload,context)->context.client().execute(()->receive(context.client(),payload.data())));
-        ClientPlayConnectionEvents.JOIN.register((handler,sender,client)->send(new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.HELLO,UUID.randomUUID(),"",null,0,"fabric-26.1.2;fragments=95")));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->ArcSysDeveloperBridge.stopBridge());
+        ClientPlayConnectionEvents.JOIN.register((handler,sender,client)->send(new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.HELLO,UUID.randomUUID(),"",null,0,"fabric-26.1.2;fragments=107")));
+        ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->{sessionToken="";ArcSysDeveloperBridge.stopBridge();});
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            while (radialKey.consumeClick()) {
+                if (client.player == null || client.screen != null || sessionToken.isBlank()) continue;
+                RadialSpellScreen screen = new RadialSpellScreen(null, sessionToken);
+                client.setScreen(screen);
+                send(new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.EQUIPMENT_RING_REQ, UUID.randomUUID(), sessionToken, null, 0, ""));
+            }
+        });
     }
     private static void receive(net.minecraft.client.Minecraft client,byte[] data){
         try{
             var frame=SpellForgeProtocol.decode(data);
             if(ArcSysDeveloperBridge.forward(frame))return;
-            if(frame.type()==SpellForgeProtocol.Type.OPEN_EDITOR){
+            if(!frame.sessionToken().isBlank())sessionToken=frame.sessionToken();
+            if(frame.type()==SpellForgeProtocol.Type.HELLO_ACK){
+                sessionToken=frame.sessionToken();
+            }else if(frame.type()==SpellForgeProtocol.Type.EQUIPMENT_RING_DATA){
+                if(client.screen instanceof RadialSpellScreen screen) screen.accept(frame);
+            }else if(frame.type()==SpellForgeProtocol.Type.OPEN_EDITOR){
                 Circuit circuit=GSON.fromJson(frame.payload(),Circuit.class);
                 client.setScreen(new SpellForgeScreen(client.screen,circuit,frame.sessionToken()));
             }else if(frame.type()==SpellForgeProtocol.Type.CIRCUIT_LIBRARY){
+                if(client.screen instanceof ForgeLibraryScreen screen) { screen.accept(frame); return; }
                 CircuitLibrary library=GSON.fromJson(frame.payload(),CircuitLibrary.class);
                 net.minecraft.client.gui.screens.Screen parent=client.screen;
                 if(parent instanceof SpellLibraryScreen screen)parent=screen.parentScreen();
                 else if(parent instanceof SpellForgeScreen screen)parent=screen.parentScreen();
-                client.setScreen(new SpellLibraryScreen(parent,library,frame.sessionToken()));
+                if(parent instanceof ForgeLibraryScreen screen){screen.accept(frame);client.setScreen(screen);return;}
+                client.setScreen(new ForgeLibraryScreen(parent,library,frame.sessionToken()));
             }else if(client.screen instanceof SpellForgeScreen screen)screen.accept(frame);
             else if(client.screen instanceof ArcCoreScreen screen)screen.accept(frame);
             else if(client.screen instanceof ArcCodeEditorScreen screen)screen.accept(frame);
             else if(client.screen instanceof SpellLibraryScreen screen)screen.accept(frame);
+            else if(client.screen instanceof ForgeLibraryScreen screen)screen.accept(frame);
+            else if(client.screen instanceof ForgeEquipmentScreen screen)screen.accept(frame);
         }catch(Exception ignored){}
     }
     static void send(SpellForgeProtocol.Frame frame){if(ClientPlayNetworking.canSend(BridgePayload.TYPE))ClientPlayNetworking.send(new BridgePayload(SpellForgeProtocol.encode(frame)));}
     static String json(Object object){return GSON.toJson(object);}
     static <T> T fromJson(String json,Class<T> type){return GSON.fromJson(json,type);}
     static Gson gson(){return GSON;}
+    static boolean radialKeyDown(){
+        if(radialKey == null || radialKey.isUnbound())return false;
+        var key=InputConstants.getKey(radialKey.saveString());
+        var window=Minecraft.getInstance().getWindow();
+        if(!window.isFocused())return false;
+        if(key.getType()==InputConstants.Type.MOUSE)return org.lwjgl.glfw.GLFW.glfwGetMouseButton(window.handle(),key.getValue())==org.lwjgl.glfw.GLFW.GLFW_PRESS;
+        return InputConstants.isKeyDown(window,key.getValue());
+    }
 }

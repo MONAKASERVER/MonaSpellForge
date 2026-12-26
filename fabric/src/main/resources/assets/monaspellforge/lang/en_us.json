@@ -4,5 +4,7 @@
   "monaspellforge.save": "Save",
   "monaspellforge.undo": "Undo",
   "monaspellforge.redo": "Redo",
-  "monaspellforge.close": "Close"
+  "monaspellforge.close": "Close",
+  "key.category.monaspellforge.controls": "MonaSpellForge",
+  "key.monaspellforge.radial_select": "Spell selection ring"
 }

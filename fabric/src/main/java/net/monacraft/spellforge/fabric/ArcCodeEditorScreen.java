@@ -35,8 +35,8 @@ import static org.lwjgl.glfw.GLFW.GLFW_KEY_Z;
 
 /** In-game ArcSys source editor for players who do not want to use VS Code. */
 final class ArcCodeEditorScreen extends Screen {
-    private static final int BG = 0xE0080B12, PANEL = 0xFF1B2130, BORDER = 0xFF77839A;
-    private static final int TEXT = 0xFFF3F5FA, MUTED = 0xFF9CA9BA, CYAN = 0xFF62E7FF;
+    private static final int BG = ForgeTheme.BACKDROP, PANEL = ForgeTheme.PANEL, BORDER = ForgeTheme.LINE;
+    private static final int TEXT = 0xFFF3F5FA, MUTED = 0xFF9CA9BA, CYAN = ForgeTheme.SUCCESS;
     private static final int OK = 0xFF72E6A5, WARNING = 0xFFFFC66D, ERROR = 0xFFFF7777;
     private static final int MAX_SOURCE = 23_000;
 
@@ -144,7 +144,7 @@ final class ArcCodeEditorScreen extends Screen {
         int x = panelLeft(), y = panelTop(), panelW = panelWidth(), panelH = panelHeight();
         graphics.fill(x, y, x + panelW, y + panelH, BORDER);
         graphics.fill(x + 2, y + 2, x + panelW - 2, y + panelH - 2, PANEL);
-        graphics.text(font, title, x + 16, y + 14, 0xFFC58BFF, false);
+        graphics.text(font, title, x + 16, y + 14, ForgeTheme.ACCENT, false);
         String meta = spellName + "  rev." + baseRevision + (dirty ? "  • 未保存" : "  • 保存済み");
         if (!searchVisible) graphics.text(font, Component.literal(fit(meta, Math.max(20, panelW / 7))), x + 235, y + 14, dirty ? WARNING : CYAN, false);
 

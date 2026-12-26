@@ -4,7 +4,7 @@ ArcSysの包括的な日本語ドキュメント: [ArcSys 2.0 完全Wiki](docs/A
 
 ArcSys CLIの導入・コマンド・出力形式・CI利用: [ArcSys CLI 完全Wiki](docs/ARCSYS_CLI_COMPLETE_WIKI_JA.md)
 
-Paper 26.1.2 + Fabric 26.1.2 向けの、サーバー権威型魔術回路システムです。2.0.0-alpha.12ではARCSYS_COREへかんたん／アドバンスド表示を追加し、VS Codeなしで使えるMod内ArcSysコードエディターを実装しました。既存72種類と73番目の `ARCSYS_CORE` は維持されます。
+Paper 26.1.2 + Fabric 26.1.2 向けの、107種類の欠片を持つサーバー権威型魔術回路システムです。alpha.22ではFabricの術式ライブラリ・回路編集・装備管理を再設計し、Orbの設置、Totemの周期発動、Scepterの味方連動、Helmetの索敵HUDを追加しました。魔術装備の詳細は[魔術装備ガイド](docs/magic-equipment-ja.md)、ガチャ用の欠片レアリティとランダム配布は[魔術欠片一覧](docs/MAGIC_FRAGMENTS_JA.md)を参照してください。
 
 v1.7.0ではFabricエディター下部に攻撃力・DPS・連射力・消費魔力のリアルタイム戦闘指標を追加しました。新しい術式強化として、低負荷で防御を15～55%貫通する `ARMOR_PENETRATION` と、莫大な魔力・実行負荷を使って確定ダメージを与える `TRUE_DAMAGE` を追加しています。
 
@@ -19,8 +19,8 @@ $env:JAVA_HOME='C:\path\to\jdk-25'
 
 成果物:
 
-- `paper/build/libs/MonaSpellForge-Paper-2.0.0-alpha.12.jar`
-- `fabric/build/libs/MonaSpellForge-Fabric-26.1.2-2.0.0-alpha.12.jar`
+- `paper/build/libs/MonaSpellForge-Paper-2.0.0-alpha.22.jar`
+- `fabric/build/libs/MonaSpellForge-Fabric-26.1.2-2.0.0-alpha.22.jar`
 
 Paper JARをサーバーの`plugins`へ、Fabric JARを各Javaクライアントの`mods`へ配置します。ModがないJava版・統合版は54スロットのサーバーGUIを利用できます。
 
@@ -49,6 +49,7 @@ Java版・統合版共通のWebエディターは、ゲーム内で `/msf web` �
 - マウスホイール: ズームイン・アウト
 - 空白部分を左ドラッグ、または中クリックドラッグ: キャンバス全体を移動
 - `Ctrl+Z` / `Ctrl+Y`: 元に戻す / やり直す
+- 複数術式装備: 「設定 → 操作設定 → キー設定 → MonaSpellForge → 魔術選択リング」（初期R）を押し続け、カーソルを選んで離す
 - 検索欄: 欠片名・原典ID・属性・機能・レアリティ・レベルで絞り込み
 - カテゴリタブ: 全部・発動・属性・形状・対象・補助・論理をワンクリックで切り替え
 - 同種・同レベルの欠片は1行へ集約し、所持数と配置数を表示

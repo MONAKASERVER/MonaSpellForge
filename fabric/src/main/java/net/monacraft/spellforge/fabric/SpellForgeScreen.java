@@ -62,7 +62,7 @@ public final class SpellForgeScreen extends Screen {
 
     private static final int PANEL_MAX_WIDTH = 1_100;
     private static final int PANEL_MAX_HEIGHT = 650;
-    private static final int HEADER_HEIGHT = 34;
+    private static final int HEADER_HEIGHT = 67;
     private static final int FOOTER_HEIGHT = 86;
     private static final int PALETTE_WIDTH = 220;
     private static final int NODE_WIDTH = 118;
@@ -73,12 +73,12 @@ public final class SpellForgeScreen extends Screen {
     private static final double POSITION_SNAP = 0.25;
     private static final int PAN_LIMIT = 24_000;
 
-    private static final int BACKDROP = 0xD0080B12;
+    private static final int BACKDROP = ForgeTheme.BACKDROP;
     private static final int PANEL_BORDER = 0xFF171B22;
-    private static final int PANEL_HIGHLIGHT = 0xFF69717C;
-    private static final int PANEL_FACE = 0xFF252B34;
-    private static final int CANVAS_FACE = 0xFF151B24;
-    private static final int CANVAS_DOT = 0xFF354354;
+    private static final int PANEL_HIGHLIGHT = ForgeTheme.LINE;
+    private static final int PANEL_FACE = ForgeTheme.PANEL;
+    private static final int CANVAS_FACE = ForgeTheme.INSET;
+    private static final int CANVAS_DOT = 0xFF24343B;
     private static final int TEXT_PRIMARY = 0xFFF4F4F4;
     private static final int TEXT_MUTED = 0xFF9DA9B7;
     private static final int CONNECTED = 0xFF79E0AC;
@@ -91,11 +91,14 @@ public final class SpellForgeScreen extends Screen {
     private final Deque<Circuit> redo = new ArrayDeque<>();
 
     private Circuit circuit;
+    private String savedSnapshot;
     private CompilationResult validation;
     private List<OwnedFragment> palette = List.of();
     private Component status = Component.literal("所持欠片を読み込んでいます…");
     private int statusColor = STATUS_WARNING;
     private EditBox searchBox;
+    private EditBox nameBox;
+    private boolean syncingNameBox;
     private String searchQuery = "";
     private Category categoryFilter;
     private int paletteScroll;
@@ -108,6 +111,10 @@ public final class SpellForgeScreen extends Screen {
     private OwnedFragment draggingFragment;
     private PortDrag draggingPort;
     private boolean panning;
+    private boolean operatorMode;
+    private UUID selectedNodeId;
+    private EditBox operatorManaBox;
+    private boolean settingManaBox;
     private double lastMouseX;
     private double lastMouseY;
     private ContextMenu contextMenu;
@@ -120,6 +127,7 @@ public final class SpellForgeScreen extends Screen {
         super(Component.translatable("monaspellforge.title"));
         this.parent = parent;
         this.circuit = circuit;
+        this.savedSnapshot = MonaSpellForgeClient.json(circuit);
         this.token = token;
         refreshValidation();
     }
@@ -128,6 +136,14 @@ public final class SpellForgeScreen extends Screen {
 
     @Override
     protected void init() {
+        int nameWidth = Math.min(340, panelWidth() - 180);
+        nameBox = new EditBox(font, panelLeft() + 64, panelTop() + 8, nameWidth, 18, Component.literal("魔術名"));
+        nameBox.setHint(Component.literal("魔術名を入力"));
+        nameBox.setMaxLength(64);
+        nameBox.setValue(circuit.name());
+        nameBox.setResponder(this::updateCircuitName);
+        addRenderableWidget(nameBox);
+
         Rect paletteArea = paletteRect();
         searchBox = new EditBox(font, paletteArea.x + 8, paletteArea.y + 29,
                 paletteArea.width - 16, 18, Component.literal("欠片検索"));
@@ -140,27 +156,35 @@ public final class SpellForgeScreen extends Screen {
         });
         addRenderableWidget(searchBox);
 
-        int buttonWidth = Math.max(48, Math.min(76, (panelWidth() - 52) / 7));
-        int gap = 4;
-        int totalWidth = buttonWidth * 7 + gap * 6;
-        int x = panelLeft() + (panelWidth() - totalWidth) / 2;
-        int y = panelTop() + panelHeight() - 27;
-        addRenderableWidget(Button.builder(Component.translatable("monaspellforge.undo"), button -> undo())
-                .bounds(x, y, buttonWidth, 20).build());
-        addRenderableWidget(Button.builder(Component.translatable("monaspellforge.redo"), button -> redo())
-                .bounds(x + (buttonWidth + gap), y, buttonWidth, 20).build());
-        addRenderableWidget(Button.builder(Component.translatable("monaspellforge.validate"), button -> send(SpellForgeProtocol.Type.VALIDATE_REQ))
-                .bounds(x + (buttonWidth + gap) * 2, y, buttonWidth, 20).build());
-        addRenderableWidget(Button.builder(Component.translatable("monaspellforge.save"), button -> send(SpellForgeProtocol.Type.SAVE_REQ))
-                .bounds(x + (buttonWidth + gap) * 3, y, buttonWidth, 20).build());
-        addRenderableWidget(Button.builder(Component.literal(".arc出力"), button -> exportArc())
-                .bounds(x + (buttonWidth + gap) * 4, y, buttonWidth, 20).build());
-        addRenderableWidget(Button.builder(Component.literal(".arc読込"), button -> importArc())
-                .bounds(x + (buttonWidth + gap) * 5, y, buttonWidth, 20).build());
-        addRenderableWidget(Button.builder(Component.translatable("monaspellforge.close"), button -> onClose())
-                .bounds(x + (buttonWidth + gap) * 6, y, buttonWidth, 20).build());
+        int buttonWidth = (panelWidth() - 56) / 9;
+        int x = panelLeft() + 12, y = panelTop() + 36;
+        toolbar("元に戻す", x + (buttonWidth + 4) * 0, y, buttonWidth, this::undo);
+        toolbar("やり直す", x + (buttonWidth + 4) * 1, y, buttonWidth, this::redo);
+        toolbar("検証", x + (buttonWidth + 4) * 2, y, buttonWidth, () -> send(SpellForgeProtocol.Type.VALIDATE_REQ));
+        toolbar("保存", x + (buttonWidth + 4) * 3, y, buttonWidth, () -> send(SpellForgeProtocol.Type.SAVE_REQ));
+        toolbar(".arc出力", x + (buttonWidth + 4) * 4, y, buttonWidth, this::exportArc);
+        toolbar(".arc読込", x + (buttonWidth + 4) * 5, y, buttonWidth, this::importArc);
+        toolbar("中央へ", x + (buttonWidth + 4) * 6, y, buttonWidth, () -> { panX = 0; panY = 0; zoom = 1.0; });
+        toolbar("装備管理", x + (buttonWidth + 4) * 7, y, buttonWidth, () -> minecraft.setScreen(new ForgeEquipmentScreen(this, token)));
+        toolbar("一覧へ", x + (buttonWidth + 4) * 8, y, buttonWidth, this::returnToLibrary);
+        if (operatorMode) createOperatorManaBox();
     }
 
+    private void toolbar(String label, int x, int y, int w, Runnable action) {
+        var button = Button.builder(Component.literal(ForgeTheme.fit(font, label, w - 6)), b -> action.run()).bounds(x, y, w, 20).build();
+        button.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(label)));
+        addRenderableWidget(button);
+    }
+    private void returnToLibrary() {
+        leave(() -> MonaSpellForgeClient.send(new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.CIRCUIT_LIBRARY_REQ, UUID.randomUUID(), token, null, 0, "")));
+    }
+    private void leave(Runnable action) {
+        if (savedSnapshot.equals(MonaSpellForgeClient.json(circuit))) { action.run(); return; }
+        minecraft.setScreen(new net.minecraft.client.gui.screens.ConfirmScreen(confirmed -> {
+            minecraft.setScreen(this); if (confirmed) action.run();
+        }, Component.literal("未保存の変更があります"), Component.literal("保存せずに編集画面を閉じますか？"),
+                Component.literal("保存せずに閉じる"), Component.literal("編集へ戻る")));
+    }
     void accept(SpellForgeProtocol.Frame frame) {
         switch (frame.type()) {
             case EDITOR_DATA -> acceptPalette(frame.payload());
@@ -181,6 +205,8 @@ public final class SpellForgeScreen extends Screen {
                     circuit = new Circuit(circuit.circuitId(), circuit.ownerId(), circuit.name(), frame.baseRevision(),
                             circuit.schemaVersion(), circuit.nodes(), circuit.edges(), circuit.createdAt(), circuit.updatedAt());
                 }
+                syncNameBox();
+                savedSnapshot = MonaSpellForgeClient.json(circuit);
                 boolean draft = validation != null && !validation.valid();
                 status = Component.literal((draft ? "下書きを保存しました" : "保存しました")
                         + "（Revision " + frame.baseRevision() + "）");
@@ -216,8 +242,25 @@ public final class SpellForgeScreen extends Screen {
         }
     }
 
+    private void updateCircuitName(String value) {
+        if (syncingNameBox || circuit == null) return;
+        String name = value.strip();
+        if (name.isEmpty()) name = "名称未設定の魔術";
+        circuit = new Circuit(circuit.circuitId(), circuit.ownerId(), name, circuit.revision(), circuit.schemaVersion(),
+                circuit.nodes(), circuit.edges(), circuit.createdAt(), circuit.updatedAt());
+    }
+
+    private void syncNameBox() {
+        if (nameBox == null || circuit == null) return;
+        syncingNameBox = true;
+        nameBox.setValue(circuit.name());
+        syncingNameBox = false;
+    }
+
     private void acceptPalette(String payload) {
         try {
+            JsonObject root = JsonParser.parseString(payload).getAsJsonObject();
+            operatorMode = root.has("operatorMode") && root.get("operatorMode").getAsBoolean();
             EditorPalette data = MonaSpellForgeClient.fromJson(payload, EditorPalette.class);
             palette = data.fragments().stream()
                     .filter(item -> definition(item.fragmentId()) != null)
@@ -225,11 +268,53 @@ public final class SpellForgeScreen extends Screen {
                             .thenComparing(item -> FragmentPresentation.get(item.fragmentId()).plainName())
                             .thenComparingInt(OwnedFragment::level))
                     .toList();
-            status = Component.literal(palette.size() + "個の所持欠片を読み込みました");
+            status = Component.literal(operatorMode ? "OPモード: 全欠片を使用できます" : palette.size() + "個の所持欠片を読み込みました");
             statusColor = CONNECTED;
+            if (operatorMode && operatorManaBox == null) createOperatorManaBox();
         } catch (RuntimeException error) {
             setError("所持欠片の一覧を読み込めませんでした");
         }
+    }
+
+    private void createOperatorManaBox() {
+        Rect area = paletteRect();
+        operatorManaBox = new EditBox(font, area.x + 8, area.y + 73, area.width - 16, 18, Component.literal("消費魔力"));
+        operatorManaBox.setHint(Component.literal("選択ノードの魔力 0～8192"));
+        operatorManaBox.setMaxLength(4);
+        operatorManaBox.setResponder(this::applyOperatorMana);
+        addRenderableWidget(operatorManaBox);
+    }
+
+    private void applyOperatorMana(String value) {
+        if (settingManaBox || selectedNodeId == null) return;
+        try {
+            if (!value.isBlank() && !value.matches("\\d{1,4}")) return;
+            Integer mana = value.isBlank() ? null : Integer.parseInt(value);
+            if (mana != null && (mana < 0 || mana > 8192)) {
+                status = Component.literal("消費魔力は0～8192で入力してください");
+                statusColor = STATUS_ERROR;
+                return;
+            }
+            List<CircuitNode> nodes = circuit.nodes().stream().map(node -> {
+                if (!node.nodeId().equals(selectedNodeId)) return node;
+                Map<String, String> parameters = new HashMap<>(node.parameters());
+                if (mana == null) parameters.remove("operator_mana_cost");
+                else parameters.put("operator_mana_cost", Integer.toString(mana));
+                return new CircuitNode(node.nodeId(), node.slotIndex(), node.fragmentInstanceId(), node.fragmentId(),
+                        node.level(), parameters, node.uiX(), node.uiY());
+            }).toList();
+            circuit = circuit.withContent(nodes, circuit.edges());
+            refreshValidation();
+        } catch (NumberFormatException ignored) { }
+    }
+
+    private void selectOperatorNode(CircuitNode node) {
+        selectedNodeId = node.nodeId();
+        if (operatorManaBox == null) return;
+        settingManaBox = true;
+        operatorManaBox.setValue(node.parameters().getOrDefault("operator_mana_cost", ""));
+        settingManaBox = false;
+        operatorManaBox.setHint(Component.literal("消費魔力 0～8192"));
     }
 
     private void send(SpellForgeProtocol.Type type) {
@@ -428,9 +513,8 @@ public final class SpellForgeScreen extends Screen {
     }
 
     private void drawHeader(GuiGraphicsExtractor graphics, int left, int top, int panelWidth) {
-        graphics.fill(left + 2, top + 2, left + panelWidth - 2, top + HEADER_HEIGHT - 2, 0xFF1D222A);
-        String name = circuit.name().isBlank() ? "名称未設定の魔術" : circuit.name();
-        graphics.text(font, fit(name + ".msf", panelWidth - 150), left + 12, top + 12, TEXT_PRIMARY, false);
+        graphics.fill(left + 2, top + 2, left + panelWidth - 2, top + 32, ForgeTheme.INSET);
+        graphics.text(font, Component.literal("魔術名"), left + 12, top + 12, TEXT_PRIMARY, false);
         int labelWidth = font.width("接続中");
         int labelX = left + panelWidth - labelWidth - 12;
         drawPort(graphics, labelX - 10, top + 16, CONNECTED, false);
@@ -452,7 +536,7 @@ public final class SpellForgeScreen extends Screen {
             int centerX = canvas.x + canvas.width / 2;
             int centerY = canvas.y + canvas.height / 2;
             drawMinecraftPanel(graphics, centerX - 114, centerY - 31, 228, 62, 0xFF242B35);
-            graphics.centeredText(font, Component.literal("右の所持欠片をドラッグ"), centerX, centerY - 14, TEXT_PRIMARY);
+            graphics.centeredText(font, Component.literal("左の欠片をドラッグして配置"), centerX, centerY - 14, TEXT_PRIMARY);
             graphics.centeredText(font, Component.literal("好きなマスへ配置してください"), centerX, centerY + 4, TEXT_MUTED);
         }
 
@@ -478,7 +562,9 @@ public final class SpellForgeScreen extends Screen {
 
     private void drawPalette(GuiGraphicsExtractor graphics, Rect area, int mouseX, int mouseY) {
         drawMinecraftPanel(graphics, area.x, area.y, area.width, area.height, 0xFF222A34);
-        graphics.text(font, Component.literal("所持ノード"), area.x + 9, area.y + 10, TEXT_PRIMARY, false);
+        graphics.text(font, Component.literal(operatorMode ? "全欠片 / OP" : "欠片ライブラリ"), area.x + 9, area.y + 10, TEXT_PRIMARY, false);
+        if (operatorMode) graphics.text(font, Component.literal(selectedNodeId == null ? "ノードを選択して魔力を指定" : "選択ノードの消費魔力 0～8192"),
+                area.x + 9, area.y + 61, TEXT_MUTED, false);
         drawCategoryTabs(graphics, area, mouseX, mouseY);
         List<PaletteGroup> filtered = filteredPalette();
         int listTop = paletteListTop(area);
@@ -508,7 +594,8 @@ public final class SpellForgeScreen extends Screen {
                     placed ? 0xFF808993 : TEXT_PRIMARY, false);
             graphics.text(font, Component.literal(amount), area.right() - 12 - font.width(amount), rowY + 6,
                     placed ? 0xFF808993 : TEXT_PRIMARY, false);
-            String detail = "Lv." + fragment.level() + " ・ " + FragmentPresentation.categoryName(definition(fragment.fragmentId()).category());
+            String detail = "Lv." + fragment.level() + " ・ " + FragmentPresentation.categoryName(definition(fragment.fragmentId()).category())
+                    + " ・ " + definition(fragment.fragmentId()).rarity();
             graphics.text(font, fit(detail, area.width - 67), area.x + 14, rowY + 19, TEXT_MUTED, false);
             if (placedCount > 0) {
                 String placement = placedCount + "/" + group.fragments().size();
@@ -530,13 +617,13 @@ public final class SpellForgeScreen extends Screen {
         int gap = 2;
         int tabWidth = (area.width - 12 - gap * (tabs.length - 1)) / tabs.length;
         int x = area.x + 6;
-        int y = area.y + 51;
+        int y = area.y + (operatorMode ? 94 : 51);
         for (CategoryTab tab : tabs) {
             boolean selected = tab.category == categoryFilter;
             boolean hovered = mouseX >= x && mouseX < x + tabWidth && mouseY >= y && mouseY < y + 18;
             int accent = tab.category == null ? 0xFF607080 : categoryColor(tab.category);
             graphics.fill(x, y, x + tabWidth, y + 18, selected ? accent : hovered ? 0xFF46515F : 0xFF303A46);
-            graphics.centeredText(font, Component.literal(tab.label), x + tabWidth / 2, y + 5,
+            graphics.centeredText(font, Component.literal(fit(tab.label, tabWidth - 2)), x + tabWidth / 2, y + 5,
                     selected ? 0xFFFFFFFF : TEXT_MUTED);
             x += tabWidth + gap;
         }
@@ -564,14 +651,15 @@ public final class SpellForgeScreen extends Screen {
         graphics.centeredText(font, Component.literal(fit(metricsText, statusWidth - 16)),
                 statusX + statusWidth / 2, metricsY + 7, metricsColor);
 
-        int statusY = metricsY + 24;
-        drawInsetPanel(graphics, statusX, statusY, statusWidth, 22);
-        String count = "ノード " + circuit.nodes().size() + "/25 ・ 配線 " + circuit.edges().size() + "/64"
-                + " ・ " + Math.round(zoom * 100) + "%";
-        graphics.text(font, Component.literal(count), statusX + 8, statusY + 7, 0xFF9EC7E8, false);
-        String message = fit(status.getString(), statusWidth - font.width(count) - 34);
-        graphics.text(font, Component.literal(message), statusX + statusWidth - font.width(message) - 8,
-                statusY + 7, statusColor, false);
+        int statusY = metricsY + 25;
+        graphics.text(font, Component.literal(fit(status.getString(), statusWidth - 14)), statusX + 8, statusY + 3, statusColor, false);
+        CircuitNode selected = circuit.nodes().stream().filter(n -> n.nodeId().equals(selectedNodeId)).findFirst().orElse(null);
+        String selection = selected == null ? "欠片をドラッグ / ポート同士を接続 / 右クリックで操作" :
+                FragmentPresentation.get(selected.fragmentId()).plainName() + " Lv." + selected.level() + " / 右クリック: 複製・収納・詳細設定";
+        graphics.text(font, Component.literal(fit(selection, statusWidth - 14)), statusX + 8, statusY + 19, ForgeTheme.ACCENT, false);
+        String count = "ノード " + circuit.nodes().size() + (operatorMode ? "" : "/25") + " ・ 配線 " + circuit.edges().size()
+                + " ・ " + Math.round(zoom * 100) + "% / ホイール: 拡大縮小 / 中ドラッグ: 移動";
+        graphics.text(font, Component.literal(fit(count, statusWidth - 14)), statusX + 8, statusY + 35, ForgeTheme.MUTED, false);
     }
 
     private void drawNode(GuiGraphicsExtractor graphics, CircuitNode node, NodeBox box, int mouseX, int mouseY) {
@@ -591,7 +679,8 @@ public final class SpellForgeScreen extends Screen {
         graphics.text(font, Component.literal(FragmentPresentation.categoryName(definition.category())),
                 8, 31, 0xFFD7DFE8, false);
         LevelParameters parameters = definition.levels().get(node.level());
-        graphics.text(font, Component.literal("Lv." + node.level() + "  MP " + (int) Math.ceil(parameters.manaCost())),
+        String manaText = node.parameters().getOrDefault("operator_mana_cost", Integer.toString((int) Math.ceil(parameters.manaCost())));
+        graphics.text(font, Component.literal("Lv." + node.level() + "  MP " + manaText),
                 8, 48, TEXT_MUTED, false);
         if (invalid) graphics.text(font, Component.literal("!"), NODE_WIDTH - 12, 31, STATUS_ERROR, true);
         graphics.pose().popMatrix();
@@ -773,12 +862,14 @@ public final class SpellForgeScreen extends Screen {
         }
         CircuitNode node = nodeAt(mouseX, mouseY, boxes);
         if (node != null) {
+            selectedNodeId = node.nodeId();
+            if (operatorMode) selectOperatorNode(node);
             draggingNode = node.nodeId();
             dragStartCircuit = circuit;
             return true;
         }
         OwnedFragment fragment = paletteAt(mouseX, mouseY);
-        if (fragment != null && !usedFragmentIds().contains(fragment.instanceId())) {
+        if (fragment != null && (operatorMode || !usedFragmentIds().contains(fragment.instanceId()))) {
             draggingFragment = fragment;
             return true;
         }
@@ -865,6 +956,10 @@ public final class SpellForgeScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
+        if (nameBox != null && nameBox.isFocused() && event.hasControlDown()
+                && (event.key() == GLFW_KEY_Z || event.key() == GLFW_KEY_Y)) {
+            return super.keyPressed(event);
+        }
         if (event.hasControlDown() && event.key() == GLFW_KEY_Z) {
             undo();
             return true;
@@ -881,22 +976,23 @@ public final class SpellForgeScreen extends Screen {
     }
 
     private void addFragment(OwnedFragment fragment, int mouseX, int mouseY) {
-        if (circuit.nodes().size() >= CircuitCompiler.MAX_NODES) {
+        if (!operatorMode && circuit.nodes().size() >= CircuitCompiler.MAX_NODES) {
             setError("ノード上限25に達しています");
             return;
         }
-        if (usedFragmentIds().contains(fragment.instanceId())) {
+        if (!operatorMode && usedFragmentIds().contains(fragment.instanceId())) {
             setError("この欠片はすでに配置されています");
             return;
         }
-        int slot = closestFreeSlot(0, null);
+        int slot = operatorMode ? closestFreeSlot(circuit.nodes().size(), null) : closestFreeSlot(0, null);
         if (slot < 0) {
             setError("配置できる空きマスがありません");
             return;
         }
         WorldPoint point = screenToWorld(mouseX, mouseY);
         saveHistory();
-        CircuitNode node = new CircuitNode(UUID.randomUUID(), slot, fragment.instanceId(), fragment.fragmentId(),
+        CircuitNode node = new CircuitNode(UUID.randomUUID(), slot,
+                operatorMode ? UUID.randomUUID() : fragment.instanceId(), fragment.fragmentId(),
                 fragment.level(), Map.of(), point.x, point.y);
         List<CircuitNode> nodes = new ArrayList<>(circuit.nodes());
         nodes.add(node);
@@ -945,7 +1041,7 @@ public final class SpellForgeScreen extends Screen {
             setError("同じ配線がすでに存在します");
             return;
         }
-        if (circuit.edges().size() >= CircuitCompiler.MAX_EDGES) {
+        if (!operatorMode && circuit.edges().size() >= CircuitCompiler.MAX_EDGES) {
             setError("配線上限64に達しています");
             return;
         }
@@ -1101,7 +1197,7 @@ public final class SpellForgeScreen extends Screen {
     }
 
     private void refreshValidation() {
-        validation = COMPILER.compile(circuit);
+        validation = COMPILER.compile(circuit, operatorMode);
         if (validation.valid()) {
             status = Component.literal("有効な回路 ・ 消費魔力 " + (int) validation.spell().manaCost()
                     + " ・ 実行負荷 " + validation.spell().runtimeCost());
@@ -1145,6 +1241,11 @@ public final class SpellForgeScreen extends Screen {
         Set<Integer> occupied = new HashSet<>();
         circuit.nodes().stream().filter(node -> !node.nodeId().equals(excludingNode)).forEach(node -> occupied.add(node.slotIndex()));
         if (!occupied.contains(preferred)) return preferred;
+        if (operatorMode) {
+            int slot = 0;
+            while (occupied.contains(slot)) slot++;
+            return slot;
+        }
         int px = preferred % 5;
         int py = preferred / 5;
         int best = -1;
@@ -1245,10 +1346,10 @@ public final class SpellForgeScreen extends Screen {
 
     private Rect categoryTabRect() {
         Rect area = paletteRect();
-        return new Rect(area.x + 6, area.y + 51, area.width - 12, 18);
+        return new Rect(area.x + 6, area.y + (operatorMode ? 94 : 51), area.width - 12, 18);
     }
 
-    private int paletteListTop(Rect area) { return area.y + 75; }
+    private int paletteListTop(Rect area) { return area.y + (operatorMode ? 118 : 75); }
 
     private Set<UUID> usedFragmentIds() {
         Set<UUID> used = new LinkedHashSet<>();
@@ -1446,22 +1547,23 @@ public final class SpellForgeScreen extends Screen {
         }
     }
 
-    private int panelWidth() { return Math.max(560, Math.min(PANEL_MAX_WIDTH, width - 24)); }
-    private int panelHeight() { return Math.max(360, Math.min(PANEL_MAX_HEIGHT, height - 30)); }
+    private int panelWidth() { return Math.min(PANEL_MAX_WIDTH, width - 12); }
+    private int panelHeight() { return Math.min(PANEL_MAX_HEIGHT, height - 12); }
     private int panelLeft() { return (width - panelWidth()) / 2; }
     private int panelTop() { return (height - panelHeight()) / 2; }
 
     private Rect canvasRect() {
-        int x = panelLeft() + 8;
+        int x = panelLeft() + paletteWidth() + 16;
         int y = panelTop() + HEADER_HEIGHT;
-        return new Rect(x, y, panelWidth() - PALETTE_WIDTH - 24, panelHeight() - HEADER_HEIGHT - FOOTER_HEIGHT);
+        return new Rect(x, y, panelWidth() - paletteWidth() - 24, panelHeight() - HEADER_HEIGHT - FOOTER_HEIGHT);
     }
 
     private Rect paletteRect() {
         Rect canvas = canvasRect();
-        return new Rect(canvas.right() + 8, canvas.y, PALETTE_WIDTH, canvas.height);
+        return new Rect(panelLeft() + 8, canvas.y, paletteWidth(), canvas.height);
     }
 
+    private int paletteWidth() { return Math.min(PALETTE_WIDTH, Math.max(142, panelWidth() / 3)); }
     private int scaledNodeWidth() { return Math.max(1, (int) Math.round(NODE_WIDTH * zoom)); }
     private int scaledNodeHeight() { return Math.max(1, (int) Math.round(NODE_HEIGHT * zoom)); }
 
@@ -1476,7 +1578,7 @@ public final class SpellForgeScreen extends Screen {
     @Override
     public void onClose() {
         if (parent instanceof SpellLibraryScreen library) library.requestRefresh();
-        minecraft.setScreen(parent);
+        leave(() -> minecraft.setScreen(parent));
     }
 
     @Override

@@ -17,6 +17,7 @@ final class DefaultCircuitService implements CircuitService {
     @Override public Optional<Circuit> getCircuit(UUID circuitId) { return database.circuit(circuitId); }
     @Override public List<Circuit> getCircuits(UUID ownerId) { return database.circuits(ownerId); }
     @Override public CompilationResult validate(Circuit circuit) { return compiler.compile(circuit); }
+    CompilationResult validate(Circuit circuit, boolean operator) { return compiler.compile(circuit, operator); }
     @Override public CompilationResult compile(Circuit circuit) { return compiler.compile(circuit); }
     @Override public SaveResult save(Circuit circuit, long expectedRevision) {
         CompilationResult validation = compiler.compile(circuit);

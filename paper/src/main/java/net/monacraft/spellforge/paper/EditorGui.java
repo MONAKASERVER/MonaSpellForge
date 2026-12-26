@@ -77,6 +77,8 @@ final class EditorGui implements Listener {
         }
         inventory.setItem(45, item(Material.ARROW, "前のページ", NamedTextColor.YELLOW,
                 List.of((page + 1) + " / " + pages)));
+        inventory.setItem(48, item(Material.BLAZE_ROD, "魔術装備を管理", NamedTextColor.LIGHT_PURPLE,
+                List.of("手に持った装備へ術式を登録", "賢者の石の貯蔵・属性転写", "装備を持ってクリック")));
         inventory.setItem(49, item(Material.NETHER_STAR, "新しい魔術を作る", NamedTextColor.GREEN,
                 List.of("空の魔術回路を新規作成します")));
         inventory.setItem(50, item(Material.COMPASS, "一覧を更新", NamedTextColor.AQUA,
@@ -235,6 +237,7 @@ final class EditorGui implements Listener {
     private void handleLibraryClick(Player player, LibraryHolder holder, InventoryClickEvent event) {
         int raw = event.getRawSlot();
         if (raw == 45) { renderLibrary(player, holder.page - 1); return; }
+        if (raw == 48) { player.closeInventory(); player.performCommand("msf equipment"); return; }
         if (raw == 49) { openEditor(player, newCircuit(player.getUniqueId())); return; }
         if (raw == 50) { renderLibrary(player, holder.page); return; }
         if (raw == 53) { renderLibrary(player, holder.page + 1); return; }
@@ -351,7 +354,7 @@ final class EditorGui implements Listener {
         ItemStack item = new ItemStack(material); ItemMeta meta = item.getItemMeta(); meta.displayName(Component.text(name, color));
         meta.lore(lore.stream().map(line -> Component.text(line, NamedTextColor.GRAY)).toList()); item.setItemMeta(meta); return item;
     }
-    private static NamedTextColor color(String rarity) { return switch (rarity) { case "EPIC" -> NamedTextColor.LIGHT_PURPLE; case "RARE" -> NamedTextColor.AQUA; default -> NamedTextColor.GREEN; }; }
+    private static NamedTextColor color(String rarity) { return switch (rarity) { case "LEGENDARY" -> NamedTextColor.GOLD; case "EPIC" -> NamedTextColor.LIGHT_PURPLE; case "RARE" -> NamedTextColor.AQUA; case "COMMON" -> NamedTextColor.GRAY; default -> NamedTextColor.GREEN; }; }
     private static final class Session {
         Circuit circuit; long touched; OwnedFragment selectedFragment;
         Session(Circuit circuit, long touched) { this.circuit = circuit; this.touched = touched; }

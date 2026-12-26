@@ -22,6 +22,8 @@ final class StatusHud implements AutoCloseable {
     private final BukkitTask task;
     private final double healthScale;
     private final Map<UUID, PreviousScale> previousScales = new ConcurrentHashMap<>();
+    private java.util.function.Function<Player, Component> supplement = ignored -> null;
+    void setSupplement(java.util.function.Function<Player, Component> provider) { supplement = provider; }
 
     StatusHud(Plugin plugin, ManaService mana, long intervalTicks, double healthScale) {
         this.mana = mana;
@@ -46,6 +48,8 @@ final class StatusHud implements AutoCloseable {
                     .append(Component.text(" | ", NamedTextColor.DARK_GRAY))
                     .append(Component.text("MP : ", NamedTextColor.BLUE))
                     .append(Component.text(format(mana.current(player)) + "/" + format(mana.capacity(player)), NamedTextColor.BLUE));
+            Component extra = supplement.apply(player);
+            if (extra != null) line = line.append(Component.text(" | ", NamedTextColor.DARK_GRAY)).append(extra);
             player.sendActionBar(line);
         }
     }

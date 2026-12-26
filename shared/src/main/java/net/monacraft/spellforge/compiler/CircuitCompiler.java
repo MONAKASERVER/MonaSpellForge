@@ -15,16 +15,23 @@ public final class CircuitCompiler {
     public CircuitCompiler(FragmentCatalog catalog) { this.catalog = Objects.requireNonNull(catalog); }
 
     public CompilationResult compile(Circuit circuit) {
+        return compile(circuit, false);
+    }
+
+    /** Operator circuits may exceed the normal editor budgets; structural safety limits remain. */
+    public CompilationResult compile(Circuit circuit, boolean operator) {
         List<ValidationIssue> issues = new ArrayList<>();
-        if (circuit.nodes().size() > MAX_NODES) error(issues, "NODE_LIMIT", null, "ノード数が上限25を超えています", "不要なノードを削除してください");
-        if (circuit.edges().size() > MAX_EDGES) error(issues, "EDGE_LIMIT", null, "配線数が上限64を超えています", "不要な配線を削除してください");
+        int nodeLimit = operator ? 2048 : MAX_NODES;
+        int edgeLimit = operator ? 8192 : MAX_EDGES;
+        if (circuit.nodes().size() > nodeLimit) error(issues, "NODE_LIMIT", null, "ノード数が上限" + nodeLimit + "を超えています", "不要なノードを削除してください");
+        if (circuit.edges().size() > edgeLimit) error(issues, "EDGE_LIMIT", null, "配線数が上限" + edgeLimit + "を超えています", "不要な配線を削除してください");
 
         Map<UUID, CircuitNode> nodes = new LinkedHashMap<>();
         Set<Integer> slots = new HashSet<>();
         Map<UUID, FragmentDefinition> resolved = new LinkedHashMap<>();
         for (CircuitNode node : circuit.nodes()) {
             if (nodes.putIfAbsent(node.nodeId(), node) != null) error(issues, "DUPLICATE_NODE", node.nodeId().toString(), "ノードIDが重複しています", "ノードを配置し直してください");
-            if (node.slotIndex() < 0 || node.slotIndex() >= MAX_NODES) error(issues, "INVALID_SLOT", node.nodeId().toString(), "スロットは0～24である必要があります", "有効なスロットへ移動してください");
+            if (node.slotIndex() < 0 || node.slotIndex() >= nodeLimit) error(issues, "INVALID_SLOT", node.nodeId().toString(), "スロット番号が範囲外です", "有効なスロットへ移動してください");
             if (!slots.add(node.slotIndex())) error(issues, "OCCUPIED_SLOT", node.nodeId().toString(), "同じスロットに複数ノードがあります", "空きスロットへ移動してください");
             FragmentDefinition definition = catalog.get(node.fragmentId());
             if (definition == null) error(issues, "UNKNOWN_FRAGMENT", node.nodeId().toString(), "欠片IDが存在しません: " + node.fragmentId(), "現在の欠片一覧から選び直してください");
@@ -87,16 +94,20 @@ public final class CircuitCompiler {
         }
 
         double mana = 0;
-        int runtime = 0;
+        long runtime = 0;
         for (CircuitNode node : circuit.nodes()) {
             FragmentDefinition definition = resolved.get(node.nodeId());
             if (definition == null || node.level() < 1 || node.level() > definition.maxLevel()) continue;
             LevelParameters level = definition.levels().get(node.level());
-            mana += level.manaCost(); runtime += level.runtimeCost();
-            if (definition.id().equals("REPEAT")) runtime *= Math.min(8, Math.max(1, parseInt(node.parameters().get("count"), node.level() + 1)));
+            String operatorMana = node.parameters().get("operator_mana_cost");
+            double override = operator ? parseMana(operatorMana) : Double.NaN;
+            mana += Double.isFinite(override) ? override : level.manaCost(); runtime += level.runtimeCost();
+            if (definition.id().equals("REPEAT")) runtime = Math.min(Integer.MAX_VALUE,
+                    runtime * Math.min(8, Math.max(1, parseInt(node.parameters().get("count"), node.level() + 1))));
         }
         CircuitNode heal = circuit.nodes().stream().filter(node -> node.fragmentId().equals("HEAL")).findFirst().orElse(null);
-        if (heal != null && resolved.containsKey(heal.nodeId()) && resolved.get(heal.nodeId()).levels().containsKey(heal.level())) {
+        boolean customHealMana = operator && heal != null && parseMana(heal.parameters().get("operator_mana_cost")) >= 0;
+        if (!customHealMana && heal != null && resolved.containsKey(heal.nodeId()) && resolved.get(heal.nodeId()).levels().containsKey(heal.level())) {
             double healing = resolved.get(heal.nodeId()).levels().get(heal.level()).power();
             CircuitNode power = circuit.nodes().stream().filter(node -> node.fragmentId().equals("POWER")).findFirst().orElse(null);
             if (power != null) healing *= 1 + power.level() * 0.22;
@@ -105,14 +116,21 @@ public final class CircuitCompiler {
                     : circuit.nodes().stream().anyMatch(node -> node.fragmentId().equals("AMPLIFY_X2")) ? 2 : 1;
             mana = Math.max(mana, Math.ceil(healing / 5.0) * 200.0);
         }
-        if (runtime > MAX_RUNTIME_COST) error(issues, "RUNTIME_BUDGET", null, "実行負荷 " + runtime + " が上限 " + MAX_RUNTIME_COST + " を超えています", "反復・分裂・高負荷ノードを減らしてください");
+        if (!operator && runtime > MAX_RUNTIME_COST) error(issues, "RUNTIME_BUDGET", null, "実行負荷 " + runtime + " が上限 " + MAX_RUNTIME_COST + " を超えています", "反復・分裂・高負荷ノードを減らしてください");
         if (issues.stream().anyMatch(issue -> issue.severity() == Severity.ERROR)) return new CompilationResult(null, issues);
         List<CircuitNode> execution = order.stream().map(nodes::get).toList();
-        return new CompilationResult(new CompiledSpell(circuit.circuitId(), circuit.revision(), execution, resolved, Math.ceil(mana), runtime), issues);
+        return new CompilationResult(new CompiledSpell(circuit.circuitId(), circuit.revision(), execution, resolved, Math.ceil(mana), (int) Math.min(Integer.MAX_VALUE, runtime)), issues);
     }
 
     private static int parseInt(String value, int fallback) {
         try { return Integer.parseInt(value); } catch (Exception ignored) { return fallback; }
+    }
+
+    private static double parseMana(String value) {
+        try {
+            double amount = Double.parseDouble(value);
+            return Double.isFinite(amount) && amount >= 0 && amount <= 8192 ? amount : Double.NaN;
+        } catch (RuntimeException ignored) { return Double.NaN; }
     }
 
     private static void error(List<ValidationIssue> issues, String code, String id, String message, String suggestion) {

@@ -13,8 +13,8 @@ import java.util.*;
 
 /** Dedicated Fabric control panel for a saved ARCSYS_CORE node. */
 final class ArcCoreScreen extends Screen {
-    private static final int BG = 0xE00A0C14, PANEL = 0xFF1B2130, BORDER = 0xFF77839A;
-    private static final int CYAN = 0xFF62E7FF, PURPLE = 0xFFC58BFF, TEXT = 0xFFF3F5FA, MUTED = 0xFF9CA9BA;
+    private static final int BG = ForgeTheme.BACKDROP, PANEL = ForgeTheme.PANEL, BORDER = ForgeTheme.LINE;
+    private static final int CYAN = ForgeTheme.SUCCESS, PURPLE = ForgeTheme.ACCENT, TEXT = 0xFFF3F5FA, MUTED = 0xFF9CA9BA;
     private final Screen parent; private final String token; private final UUID circuitId; private final UUID nodeId;
     private final Map<UUID, String> pending = new HashMap<>();
     private final List<SpellChoice> spells = new ArrayList<>();

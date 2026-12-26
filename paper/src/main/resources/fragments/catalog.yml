@@ -103,3 +103,16 @@ fragments:
   SOUL_STORAGE: {category: LOGIC, max-level: 5, rarity: EPIC}
   DELAYED_DETONATION: {category: LOGIC, max-level: 5, rarity: EPIC}
   CORE_LINK: {category: LOGIC, max-level: 5, rarity: LEGENDARY}
+  # Standard growth fragments (Lv.1-5)
+  REBOUND: {category: MODIFIER, max-level: 5, rarity: EPIC}
+  ORBIT: {category: MODIFIER, max-level: 5, rarity: EPIC}
+  RESONANCE: {category: MODIFIER, max-level: 5, rarity: EPIC}
+  ECHO_MARK: {category: MODIFIER, max-level: 5, rarity: EPIC}
+  EXECUTION: {category: MODIFIER, max-level: 5, rarity: EPIC}
+  LIFE_TRADE: {category: MODIFIER, max-level: 5, rarity: EPIC}
+  CLEANSE: {category: MODIFIER, max-level: 5, rarity: EPIC}
+  DAMAGE_ABSORPTION: {category: MODIFIER, max-level: 5, rarity: EPIC}
+  WARP: {category: LOGIC, max-level: 5, rarity: EPIC}
+  EDGE_TRIGGER: {category: LOGIC, max-level: 5, rarity: EPIC}
+  CLAMP: {category: LOGIC, max-level: 5, rarity: EPIC}
+  SIGNAL_LATCH: {category: LOGIC, max-level: 5, rarity: EPIC}

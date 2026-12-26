@@ -33,7 +33,7 @@ final class CircuitEmbeddingService {
         // especially important for ARCSYS_CORE: its server-side binding can only be
         // configured after the node has a stable, persisted UUID. Activation and
         // execution still compile the circuit and therefore reject invalid drafts.
-        return saveInternal(player, circuit, expectedRevision, true);
+        return saveInternal(player, circuit, expectedRevision, true, player.isOp());
     }
 
     CircuitService.SaveResult stow(Player player, Circuit circuit, long expectedRevision, UUID nodeId) {
@@ -41,15 +41,16 @@ final class CircuitEmbeddingService {
         if (previous == null || !previous.ownerId().equals(player.getUniqueId())) return failure("OWNER_MISMATCH", circuit);
         boolean existed = previous.nodes().stream().anyMatch(node -> node.nodeId().equals(nodeId));
         boolean removed = circuit.nodes().stream().noneMatch(node -> node.nodeId().equals(nodeId));
-        if (!existed || !removed || circuit.nodes().size() > 25 || circuit.edges().size() > 64) {
+        if (!existed || !removed || (!player.isOp() && (circuit.nodes().size() > 25 || circuit.edges().size() > 64))) {
             return failure("INVALID_STOW", circuit);
         }
-        return saveInternal(player, circuit, expectedRevision, true);
+        return saveInternal(player, circuit, expectedRevision, true, player.isOp());
     }
 
-    private CircuitService.SaveResult saveInternal(Player player, Circuit circuit, long expectedRevision, boolean allowDraft) {
+    private CircuitService.SaveResult saveInternal(Player player, Circuit circuit, long expectedRevision, boolean allowDraft, boolean operator) {
         if (!circuit.ownerId().equals(player.getUniqueId())) return failure("OWNER_MISMATCH", circuit);
-        var validation = circuits.validate(circuit);
+        var validation = circuits instanceof DefaultCircuitService service
+                ? service.validate(circuit, operator) : circuits.validate(circuit);
         if (!allowDraft && !validation.valid()) return failure("VALIDATION_FAILED", circuit);
 
         Circuit previous = circuits.getCircuit(circuit.circuitId()).orElse(null);
@@ -60,7 +61,7 @@ final class CircuitEmbeddingService {
         Set<UUID> seen = new HashSet<>();
         Set<UUID> newlyEmbedded = new HashSet<>();
         for (CircuitNode node : circuit.nodes()) {
-            if (!seen.add(node.fragmentInstanceId())) return failure("DUPLICATE_FRAGMENT", circuit);
+            if (!seen.add(node.fragmentInstanceId()) && !operator) return failure("DUPLICATE_FRAGMENT", circuit);
             CircuitNode old = embedded.get(node.fragmentInstanceId());
             if (old != null) {
                 if (!old.fragmentId().equals(node.fragmentId()) || old.level() != node.level()) return failure("FRAGMENT_TAMPERED", circuit);
@@ -70,6 +71,12 @@ final class CircuitEmbeddingService {
                 .filter(node -> !seen.contains(node.fragmentInstanceId()))
                 .toList();
 
+        if (operator) {
+            // OP palette entries are virtual and never touch the issuance ledger or inventory.
+            newlyEmbedded.clear();
+            returnedNodes = List.of();
+        }
+
         Map<UUID, FragmentService.ValidationResult> inventory = new HashMap<>();
         for (ItemStack item : player.getInventory().getContents()) {
             FragmentService.ValidationResult result = fragments.validateItem(item, player);
@@ -78,6 +85,7 @@ final class CircuitEmbeddingService {
         FragmentService.ValidationResult cursor = fragments.validateItem(player.getItemOnCursor(), player);
         if (cursor.valid()) inventory.putIfAbsent(cursor.instance().instanceId(), cursor);
         for (CircuitNode node : circuit.nodes()) {
+            if (operator) break;
             if (!newlyEmbedded.contains(node.fragmentInstanceId())) continue;
             FragmentService.ValidationResult item = inventory.get(node.fragmentInstanceId());
             var stored = database.storedFragment(player.getUniqueId(), node.fragmentInstanceId()).orElse(null);
@@ -93,7 +101,7 @@ final class CircuitEmbeddingService {
             // Invalid drafts are persisted for editing, but must never remain the
             // active spell after an edit made them incomplete.
             if (!validation.valid()) database.setCircuitActive(saved.circuitId(), player.getUniqueId(), false);
-            removeEmbeddedItems(player, newlyEmbedded);
+            if (!operator) removeEmbeddedItems(player, newlyEmbedded);
             return new CircuitService.SaveResult(true, false, "OK", saved);
         } catch (SpellDatabase.OptimisticConflict conflict) {
             return new CircuitService.SaveResult(false, true, "REVISION_CONFLICT:" + conflict.revision, circuit);

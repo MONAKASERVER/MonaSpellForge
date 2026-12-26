@@ -6,7 +6,7 @@ import net.monacraft.spellforge.model.SpellModel.*;
 import java.util.*;
 
 public final class FragmentCatalog {
-    public static final int EXPECTED_FRAGMENT_COUNT = 95;
+    public static final int EXPECTED_FRAGMENT_COUNT = 107;
 
     public static final List<String> TRIGGERS = List.of(
             "RIGHT_CLICK", "SNEAK", "DAMAGE_TAKEN", "LAND", "PROJECTILE_HIT", "KILL_CONFIRM",
@@ -24,12 +24,13 @@ public final class FragmentCatalog {
             "POWER", "VELOCITY", "RANGE", "DURATION", "PIERCE", "HOMING", "SPLIT", "AREA_SCALE", "EFFICIENCY",
             "AMPLIFY_X2", "AMPLIFY_X3", "AMPLIFY_X4", "CIRCUIT_SPEED", "ARMOR_PENETRATION", "TRUE_DAMAGE",
             "FROST_SHATTER", "THERMAL_STOP", "SOUL_RELEASE", "ROYAL_AUTHORITY", "CRITICAL_FUSION",
-            "THERMAL_REACTION", "PHANTOM_COPY", "DEFENSE_CONVERSION", "CORE_OVERDRIVE");
+            "THERMAL_REACTION", "PHANTOM_COPY", "DEFENSE_CONVERSION", "CORE_OVERDRIVE",
+            "REBOUND", "ORBIT", "RESONANCE", "ECHO_MARK", "EXECUTION", "LIFE_TRADE", "CLEANSE", "DAMAGE_ABSORPTION");
     public static final List<String> LOGIC = List.of(
             "FORK", "MERGE_ANY", "MERGE_ALL", "IF", "AND", "OR", "NOT", "DELAY", "REPEAT", "COMPARE",
             "MOB_SENSOR", "AUTOMATION", "CHAIN", "CALL", "SPELL_VARIABLE", "COUNTER", "MAGIC_GATE", "SEQUENCE", "CHAOS", "MEMORY_CORE",
             "RETURN_CIRCUIT", "PARALLEL", "MULTI_BRANCH", "ENVIRONMENT_OBSERVER", "TIMER", "PERIODIC_SIGNAL",
-            "ARCSYS_CORE",
+            "ARCSYS_CORE", "WARP", "EDGE_TRIGGER", "CLAMP", "SIGNAL_LATCH",
             "SOUL_STORAGE", "DELAYED_DETONATION", "CORE_LINK");
 
     public static final Set<String> XMONA_TIER2_IDS = Set.of(
@@ -73,6 +74,20 @@ public final class FragmentCatalog {
         return new FragmentCatalog(updated, version);
     }
 
+    public FragmentCatalog withRarities(Map<String, String> rarities) {
+        if (rarities == null || rarities.isEmpty()) return this;
+        List<FragmentDefinition> updated = new ArrayList<>(definitions.size());
+        for (FragmentDefinition definition : definitions.values()) {
+            String rarity = rarities.getOrDefault(definition.id(), definition.rarity()).toUpperCase(Locale.ROOT);
+            if (!Set.of("COMMON", "UNCOMMON", "RARE", "EPIC", "LEGENDARY").contains(rarity)) {
+                throw new IllegalArgumentException("Invalid rarity for " + definition.id() + ": " + rarity);
+            }
+            updated.add(new FragmentDefinition(definition.id(), definition.category(), definition.maxLevel(),
+                    definition.ports(), definition.levels(), rarity, definition.displayItem(), definition.permission()));
+        }
+        return new FragmentCatalog(updated, version);
+    }
+
     public static FragmentCatalog defaults() {
         List<FragmentDefinition> all = new ArrayList<>(EXPECTED_FRAGMENT_COUNT);
         TRIGGERS.forEach(id -> all.add(definition(id, Category.TRIGGER, XMONA_TIER2_IDS.contains(id) ? 5 : 3)));
@@ -84,10 +99,11 @@ public final class FragmentCatalog {
         MODIFIERS.forEach(id -> all.add(definition(id, Category.MODIFIER, id.equals("CIRCUIT_SPEED") ? 4 : 5)));
         LOGIC.forEach(id -> all.add(definition(id, Category.LOGIC, switch (id) {
             case "ARCSYS_CORE", "SOUL_STORAGE", "DELAYED_DETONATION", "CORE_LINK" -> 5;
-            case "REPEAT", "DELAY", "FORK", "TIMER", "PERIODIC_SIGNAL", "RETURN_CIRCUIT" -> 5;
+            case "REPEAT", "DELAY", "FORK", "TIMER", "PERIODIC_SIGNAL", "RETURN_CIRCUIT",
+                    "WARP", "EDGE_TRIGGER", "CLAMP", "SIGNAL_LATCH" -> 5;
             default -> 3;
         })));
-        return new FragmentCatalog(all, 6);
+        return new FragmentCatalog(all, 7);
     }
 
     private static FragmentDefinition definition(String id, Category category, int maxLevel) {

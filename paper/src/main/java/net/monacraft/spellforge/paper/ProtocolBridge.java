@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import net.monacraft.spellforge.api.CircuitService;
 import net.monacraft.spellforge.api.FragmentService;
+import net.monacraft.spellforge.catalog.FragmentCatalog;
 import net.monacraft.spellforge.model.SpellModel.Circuit;
 import net.monacraft.spellforge.model.SpellModel.CircuitLibrary;
 import net.monacraft.spellforge.model.SpellModel.CircuitSummary;
@@ -39,6 +40,7 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
     private final CircuitEmbeddingService embedding;
     private final DefaultSpellService spells;
     private final ArcSysService arcSys;
+    private final SpellEquipmentService equipment;
     private final Gson gson = new GsonBuilder()
             .registerTypeAdapter(Instant.class, (com.google.gson.JsonSerializer<Instant>)
                     (value, type, context) -> new com.google.gson.JsonPrimitive(value.toEpochMilli()))
@@ -47,7 +49,7 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
             .create();
     private final Map<UUID, String> sessions = new ConcurrentHashMap<>();
     private final Map<UUID, Rate> rates = new ConcurrentHashMap<>();
-    private final Map<UUID, Boolean> clientSupports95 = new ConcurrentHashMap<>();
+    private final Map<UUID, Integer> clientFragmentCatalog = new ConcurrentHashMap<>();
     private static final Set<String> EXTENDED_95_FRAGMENT_IDS = Set.of(
             "ABSOLUTE_ZERO", "FROST_SHATTER", "THERMAL_STOP",
             "SOUL_FLAME", "SOUL_STORAGE", "SOUL_RELEASE",
@@ -57,9 +59,11 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
             "ECLIPSE", "PHANTOM_COPY", "CAUSAL_LINK",
             "ARMAMENT_SHIFT", "CORE_LINK", "DEFENSE_CONVERSION", "CORE_OVERDRIVE"
     );
+    private static final Set<String> ADDED_107_FRAGMENT_IDS = Set.of("REBOUND", "ORBIT", "RESONANCE", "ECHO_MARK",
+            "EXECUTION", "LIFE_TRADE", "CLEANSE", "DAMAGE_ABSORPTION", "WARP", "EDGE_TRIGGER", "CLAMP", "SIGNAL_LATCH");
 
     ProtocolBridge(Plugin plugin, CircuitService circuits, FragmentService fragments, CircuitEmbeddingService embedding,
-                   SpellDatabase database, DefaultSpellService spells, ArcSysService arcSys) {
+                   SpellDatabase database, DefaultSpellService spells, ArcSysService arcSys, SpellEquipmentService equipment) {
         this.plugin = plugin;
         this.circuits = circuits;
         this.fragments = fragments;
@@ -67,6 +71,7 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
         this.database = database;
         this.spells = spells;
         this.arcSys = arcSys;
+        this.equipment = equipment;
     }
 
     boolean openModEditor(Player player) {
@@ -86,7 +91,7 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
         UUID playerId = event.getPlayer().getUniqueId();
         sessions.remove(playerId);
         rates.remove(playerId);
-        clientSupports95.remove(playerId);
+        clientFragmentCatalog.remove(playerId);
     }
 
     @Override
@@ -96,9 +101,12 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
             SpellForgeProtocol.Frame frame = SpellForgeProtocol.decode(bytes);
             if (frame.type() == SpellForgeProtocol.Type.HELLO) {
                 String hello = frame.payload() == null ? "" : frame.payload();
-                clientSupports95.put(player.getUniqueId(), hello.contains("fragments=95"));
+                clientFragmentCatalog.put(player.getUniqueId(), hello.contains("fragments=107") ? 107
+                        : hello.contains("fragments=95") ? 95 : 73);
+                String helloToken = UUID.randomUUID().toString();
+                sessions.put(player.getUniqueId(), helloToken);
                 send(player, new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.HELLO_ACK, frame.requestId(),
-                        "", null, 0, "1"));
+                        helloToken, null, 0, "1"));
                 return;
             }
 
@@ -119,6 +127,30 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
 
             if (frame.type() == SpellForgeProtocol.Type.CIRCUIT_LIBRARY_REQ) {
                 sendLibrary(player, token, "");
+                return;
+            }
+            if (frame.type() == SpellForgeProtocol.Type.EQUIPMENT_RING_REQ) {
+                SpellEquipmentService.EquipmentRingData data = equipment.radialData(player);
+                if (data != null) send(player, new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.EQUIPMENT_RING_DATA,
+                        frame.requestId(), token, null, 0, gson.toJson(data)));
+                return;
+            }
+            if (frame.type() == SpellForgeProtocol.Type.EQUIPMENT_MANAGE_REQ || frame.type() == SpellForgeProtocol.Type.EQUIPMENT_MANAGE_ACTION) {
+                String message = "";
+                if (frame.type() == SpellForgeProtocol.Type.EQUIPMENT_MANAGE_ACTION) {
+                    var request = com.google.gson.JsonParser.parseString(frame.payload()).getAsJsonObject();
+                    message = equipment.manageEquipment(player, request.get("instanceId").getAsString(), request.get("action").getAsString(),
+                            request.has("circuitId") ? request.get("circuitId").getAsString() : "");
+                }
+                send(player, new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.EQUIPMENT_MANAGE_DATA,
+                        frame.requestId(), token, null, 0, gson.toJson(equipment.equipmentView(player, message))));
+                return;
+            }
+            if (frame.type() == SpellForgeProtocol.Type.EQUIPMENT_RING_SELECT) {
+                com.google.gson.JsonObject request = com.google.gson.JsonParser.parseString(frame.payload()).getAsJsonObject();
+                boolean selected = equipment.selectRadial(player, request.get("instanceId").getAsString(),
+                        request.get("circuitId").getAsString());
+                if (!selected) player.sendMessage("§c[MonaSpellForge] 魔術を選択できませんでした。装備か術式が変わった可能性があります。");
                 return;
             }
             if (frame.type() == SpellForgeProtocol.Type.CIRCUIT_CREATE_REQ) {
@@ -188,7 +220,8 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
                     return;
                 }
                 if (frame.type() == SpellForgeProtocol.Type.VALIDATE_REQ) {
-                    var result = circuits.validate(circuit);
+                    var result = circuits instanceof DefaultCircuitService service
+                            ? service.validate(circuit, player.isOp()) : circuits.validate(circuit);
                     send(player, new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.VALIDATE_RESULT,
                             frame.requestId(), token, circuit.circuitId(), circuit.revision(), gson.toJson(result.issues())));
                     return;
@@ -230,23 +263,19 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
     }
 
     private void sendEditorData(Player player, String token, Circuit circuit) {
-        List<OwnedFragment> all = ownedFragments(player);
-        boolean supports95 = Boolean.TRUE.equals(clientSupports95.get(player.getUniqueId()));
-        List<OwnedFragment> visible = all;
+        List<OwnedFragment> all = player.isOp() ? operatorFragments() : ownedFragments(player);
+        int supportedCatalog = clientFragmentCatalog.getOrDefault(player.getUniqueId(), 73);
+        List<OwnedFragment> visible = new ArrayList<>(all.size());
         int hiddenExtended = 0;
-        if (!supports95) {
-            visible = new ArrayList<>(all.size());
-            for (OwnedFragment f : all) {
-                if (EXTENDED_95_FRAGMENT_IDS.contains(f.fragmentId())) {
-                    hiddenExtended++;
-                } else {
-                    visible.add(f);
-                }
-            }
-            if (hiddenExtended > 0) {
-                player.sendMessage("§e[MonaSpellForge] §f新欠片 " + hiddenExtended
-                        + "個はクライアントMod(alpha.14)へ更新するか §b/msf gui §f(サーバーGUI) で配置できます。");
-            }
+        for (OwnedFragment f : all) {
+            boolean unsupportedTier = supportedCatalog < 95 && EXTENDED_95_FRAGMENT_IDS.contains(f.fragmentId());
+            boolean unsupportedNew = supportedCatalog < 107 && ADDED_107_FRAGMENT_IDS.contains(f.fragmentId());
+            if (unsupportedTier || unsupportedNew) hiddenExtended++;
+            else visible.add(f);
+        }
+        if (hiddenExtended > 0) {
+            player.sendMessage("§e[MonaSpellForge] §f追加欠片 " + hiddenExtended
+                    + "種を表示するにはクライアントModをalpha.16へ更新してください。§b/msf gui §f(サーバーGUI) からは通常欠片を登録して配置できます。");
         }
         EditorPalettePayload.Result result = EditorPalettePayload.fit(visible, gson, 23_000);
         if (result.compacted()) {
@@ -255,7 +284,21 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
                     + result.groups() + " type/level groups, " + result.bytes() + " bytes");
         }
         send(player, new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.EDITOR_DATA, UUID.randomUUID(), token,
-                circuit.circuitId(), circuit.revision(), result.payload()));
+                circuit.circuitId(), circuit.revision(), operatorPayload(result.payload(), player.isOp())));
+    }
+
+    private String operatorPayload(String payload, boolean operator) {
+        if (!operator) return payload;
+        com.google.gson.JsonObject data = gson.fromJson(payload, com.google.gson.JsonObject.class);
+        data.addProperty("operatorMode", true);
+        return gson.toJson(data);
+    }
+
+    private List<OwnedFragment> operatorFragments() {
+        return FragmentCatalog.defaults().all().stream()
+                .map(definition -> new OwnedFragment(UUID.nameUUIDFromBytes((definition.id() + ":op")
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8)), definition.id(), definition.maxLevel()))
+                .toList();
     }
 
     private List<OwnedFragment> ownedFragments(Player player) {

@@ -17,7 +17,9 @@ public final class SpellForgeProtocol {
         CIRCUIT_TOGGLE_REQ,
         ARC_REQUEST, ARC_RESPONSE,
         STOW_NODE_REQ,
-        ARC_FILE_IMPORT_REQ, ARC_FILE_IMPORT_RESULT
+        ARC_FILE_IMPORT_REQ, ARC_FILE_IMPORT_RESULT,
+        EQUIPMENT_RING_REQ, EQUIPMENT_RING_DATA, EQUIPMENT_RING_SELECT,
+        EQUIPMENT_MANAGE_REQ, EQUIPMENT_MANAGE_DATA, EQUIPMENT_MANAGE_ACTION
     }
     public record Frame(Type type, UUID requestId, String sessionToken, UUID circuitId, long baseRevision, String payload) {}
 
@@ -33,7 +35,7 @@ public final class SpellForgeProtocol {
                 writeString(out, Objects.requireNonNullElse(frame.sessionToken(), ""), 128);
                 out.writeBoolean(frame.circuitId() != null);
                 if (frame.circuitId() != null) { out.writeLong(frame.circuitId().getMostSignificantBits()); out.writeLong(frame.circuitId().getLeastSignificantBits()); }
-                out.writeLong(frame.baseRevision()); writeString(out, Objects.requireNonNullElse(frame.payload(), ""), 24_000);
+                out.writeLong(frame.baseRevision()); writeString(out, Objects.requireNonNullElse(frame.payload(), ""), 2_000_000);
             }
             byte[] result = bytes.toByteArray();
             if (result.length > MAX_PACKET_BYTES) throw new IllegalArgumentException("Payload too large");
@@ -51,7 +53,7 @@ public final class SpellForgeProtocol {
             String token = readString(in, 128);
             UUID circuit = in.readBoolean() ? new UUID(in.readLong(), in.readLong()) : null;
             long revision = in.readLong();
-            String payload = readString(in, 24_000);
+            String payload = readString(in, 2_000_000);
             if (in.available() != 0) throw new IOException("Trailing packet data");
             return new Frame(Type.values()[ordinal], request, token, circuit, revision, payload);
         }

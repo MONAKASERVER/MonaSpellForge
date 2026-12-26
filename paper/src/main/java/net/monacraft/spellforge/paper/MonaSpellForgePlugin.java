@@ -25,11 +25,12 @@ public final class MonaSpellForgePlugin extends JavaPlugin {
     private EditorGui editor;
     private WebEditorBridge webEditor;
     private ArcRuntimeService arcRuntime;
+    private SpellEquipmentService equipment;
 
     @Override public void onEnable() {
         try {
             saveDefaultConfig();
-            for (String name : new String[]{"runtime.yml","upgrade.yml","integrations.yml","messages_ja.yml","messages_en.yml"}) saveResourceIfMissing(name);
+            for (String name : new String[]{"runtime.yml","upgrade.yml","integrations.yml","messages_ja.yml","messages_en.yml","fragments/catalog.yml"}) saveResourceIfMissing(name);
             ensureSecret();
             FragmentCatalog catalog = configuredCatalog();
             CircuitCompiler compiler = new CircuitCompiler(catalog);
@@ -53,11 +54,13 @@ public final class MonaSpellForgePlugin extends JavaPlugin {
             editor = new EditorGui(fragments,circuits,embedding,spells,database);
             UpgradeService upgrades = new UpgradeService(this,fragments,database);
             ArcSysService arcSys = new ArcSysService(database, fragments, arcCores);
-            ProtocolBridge bridge = new ProtocolBridge(this,circuits,fragments,embedding,database,spells,arcSys);
             webEditor = new WebEditorBridge(this,circuits,fragments,embedding,database,catalog);
-            NeutralMagicStoneService stones = new NeutralMagicStoneService(this,circuits,spells,database,integrity);
+            NeutralMagicStoneService stones = new NeutralMagicStoneService(this,circuits,spells,database,integrity,mana);
             FragmentStorageService fragmentStorage = new FragmentStorageService(fragments,database);
             SwordSpellService swords = new SwordSpellService(this,circuits,spells,integrity);
+            equipment = new SpellEquipmentService(this,circuits,spells,integrity,fragments,mana);
+            if (hud != null) hud.setSupplement(equipment::observation);
+            ProtocolBridge bridge = new ProtocolBridge(this,circuits,fragments,embedding,database,spells,arcSys,equipment);
 
             Bukkit.getServicesManager().register(FragmentService.class,fragments,this,ServicePriority.Normal);
             Bukkit.getServicesManager().register(CircuitService.class,circuits,this,ServicePriority.Normal);
@@ -67,13 +70,14 @@ public final class MonaSpellForgePlugin extends JavaPlugin {
             Bukkit.getPluginManager().registerEvents(stones,this);
             Bukkit.getPluginManager().registerEvents(fragmentStorage,this);
             Bukkit.getPluginManager().registerEvents(swords,this);
-            Bukkit.getPluginManager().registerEvents(new SpellTriggerListener(spells,stones,swords,fragments),this);
+            Bukkit.getPluginManager().registerEvents(equipment,this);
+            Bukkit.getPluginManager().registerEvents(new SpellTriggerListener(spells,stones,swords,fragments,equipment),this);
             Bukkit.getPluginManager().registerEvents(upgrades,this);
             Bukkit.getPluginManager().registerEvents(bridge,this);
             Bukkit.getPluginManager().registerEvents(arcRuntime,this);
             getServer().getMessenger().registerIncomingPluginChannel(this,ProtocolBridge.CHANNEL,bridge);
             getServer().getMessenger().registerOutgoingPluginChannel(this,ProtocolBridge.CHANNEL);
-            MsfCommand commands=new MsfCommand(this,fragments,circuits,spells,editor,bridge,webEditor,upgrades,stones,swords,database,arcRuntime,arcCores);
+            MsfCommand commands=new MsfCommand(this,fragments,circuits,spells,editor,bridge,webEditor,upgrades,stones,swords,equipment,database,arcRuntime,arcCores);
             getCommand("msf").setExecutor(commands);getCommand("msf").setTabCompleter(commands);
             Bukkit.getScheduler().runTaskTimer(this,()->editor.cleanup(getConfig().getLong("editor.session-timeout-seconds",900)*1000L),1200L,1200L);
             Bukkit.getScheduler().runTaskTimer(this,()->database.cleanupExpiredArcState(System.currentTimeMillis(),1000),1200L,1200L);
@@ -83,7 +87,7 @@ public final class MonaSpellForgePlugin extends JavaPlugin {
             getLogger().severe("MonaSpellForge could not start: "+error.getMessage());error.printStackTrace();Bukkit.getPluginManager().disablePlugin(this);
         }
     }
-    @Override public void onDisable(){if(webEditor!=null)webEditor.close();if(arcRuntime!=null)arcRuntime.close();if(spells!=null)spells.cancelAll();if(hud!=null)hud.close();if(mana!=null)mana.close();if(database!=null)try{database.close();}catch(Exception e){getLogger().warning("DB close failed: "+e.getMessage());}}
+    @Override public void onDisable(){if(equipment!=null)equipment.close();if(webEditor!=null)webEditor.close();if(arcRuntime!=null)arcRuntime.close();if(spells!=null)spells.cancelAll();if(hud!=null)hud.close();if(mana!=null)mana.close();if(database!=null)try{database.close();}catch(Exception e){getLogger().warning("DB close failed: "+e.getMessage());}}
     private void saveResourceIfMissing(String name){if(!new File(getDataFolder(),name).exists())saveResource(name,false);}
     private FragmentCatalog configuredCatalog() {
         FragmentCatalog base = FragmentCatalog.defaults();
@@ -98,7 +102,19 @@ public final class MonaSpellForgePlugin extends JavaPlugin {
             int load = Math.max(1, Math.min(512, getConfig().getInt(root + "static-load", defaults.runtimeCost())));
             levels.put(level, new LevelParameters(fuel, effects, cooldown, mana, load));
         }
-        return base.withArcSysCoreLevels(levels);
+        base = base.withArcSysCoreLevels(levels);
+        java.io.File catalogFile = getDataFolder().toPath().resolve("fragments/catalog.yml").toFile();
+        org.bukkit.configuration.file.YamlConfiguration catalogConfig = org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(catalogFile);
+        Map<String, String> rarities = new LinkedHashMap<>();
+        for (var definition : base.all()) {
+            String rarity = catalogConfig.getString("fragments." + definition.id() + ".rarity");
+            if (rarity != null) rarities.put(definition.id(), rarity);
+        }
+        try { return base.withRarities(rarities); }
+        catch (IllegalArgumentException error) {
+            getLogger().warning("Ignoring invalid fragment rarity override: " + error.getMessage());
+            return base;
+        }
     }
     private void ensureSecret() throws Exception {
         if(!getConfig().getString("security.hmac-secret","").isBlank())return;
