@@ -63,12 +63,15 @@ def build():
         files[path+'.png']=panel_png(fill,border)
         files[path+'.json']=json.dumps({'nineslice_size':2,'base_size':[16,16]},indent=2).encode()
     for source in (ROOT/'bedrock'/'ui').glob('*.json'):
-        data=source.read_bytes();json.loads(data);files['ui/'+source.name]=data
+        # Canonical newlines also keep Windows Git autocrlf from changing the artifact hash.
+        data=json.loads(source.read_text(encoding='utf-8'))
+        files['ui/'+source.name]=(json.dumps(data,ensure_ascii=False,indent=2)+'\n').encode('utf-8')
     target = ROOT/'artifacts'/f'MonaSpellForge-Bedrock-{RELEASE}.mcpack'
     target.parent.mkdir(exist_ok=True)
     with zipfile.ZipFile(target,'w',compression=zipfile.ZIP_DEFLATED) as archive:
         for name,data in sorted(files.items()):
             info=zipfile.ZipInfo(name,(2026,1,1,0,0,0));info.compress_type=zipfile.ZIP_DEFLATED
+            info.create_system=3;info.external_attr=0o100644 << 16
             archive.writestr(info,data)
     print(f'{target.name}: {len(files)} files / SHA256 {hashlib.sha256(target.read_bytes()).hexdigest()}')
     return target
