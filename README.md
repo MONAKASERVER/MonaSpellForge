@@ -1,5 +1,7 @@
 # MonaSpellForge
 
+alpha.32は統合版JSON UIに、直接選べる5×5盤面、配線表示、ノードの移動・入れ替え、20段階の元に戻す／やり直す、欠片検索・分類、設定編集を追加します。[ノード工房の操作・制限・検証](docs/bedrock-workbench-alpha32-ja.md)。Switch／PEの実描画・操作は未検証です。
+
 alpha.31は統合版向けの水色半透明JSON UIを追加します。MonaSpellForgeの画面だけをテーマ化し、標準フォームのタッチ・コントローラー操作を再利用します。[JSON UIの導入・制限・復旧方法](docs/bedrock-json-ui-alpha31-ja.md)。Switch／PE実機の表示・操作は未検証です。
 
 Paper alpha.30は欠片ガチャからXMONA22種を除外し、Floodgate経由の統合版タップ・コントローラー画面を追加します。装備管理・術式選択・命名・5×5回路編集に対応します。Fabric Modのアドオン変換ではありません。[操作・導入・制約・検証](docs/bedrock-alpha30-ja.md)。
@@ -33,8 +35,8 @@ $env:JAVA_HOME='C:\path\to\jdk-25'
 
 成果物:
 
-- `paper/build/libs/MonaSpellForge-Paper-2.0.0-alpha.31.jar`
-- `fabric/build/libs/MonaSpellForge-Fabric-26.1.2-2.0.0-alpha.31.jar`
+- `paper/build/libs/MonaSpellForge-Paper-2.0.0-alpha.32.jar`
+- `fabric/build/libs/MonaSpellForge-Fabric-26.1.2-2.0.0-alpha.32.jar`
 
 Paper JARをサーバーの`plugins`へ、Fabric JARを各Javaクライアントの`mods`へ配置します。ModがないJava版・統合版は54スロットのサーバーGUIを利用できます。
 

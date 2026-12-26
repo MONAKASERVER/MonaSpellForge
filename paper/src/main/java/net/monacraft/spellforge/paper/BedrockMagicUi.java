@@ -76,17 +76,42 @@ final class BedrockMagicUi implements Listener, AutoCloseable {
                 p.sendMessage(
                     Component.text(
                         Objects.toString(error.getMessage(), "操作に失敗しました"), NamedTextColor.RED));
+                show(
+                    p,
+                    "操作できませんでした",
+                    Objects.toString(error.getMessage(), "操作に失敗しました"),
+                    List.of(
+                        new Choice("回路へ戻る", () -> editor.resume(p)),
+                        new Choice("魔導装備へ戻る", () -> root(p)),
+                        new Choice("閉じる", () -> {})));
               }
             });
   }
 
   void show(Player p, String title, String content, List<Choice> choices) {
+    showForm(p, title, content, choices, false);
+  }
+
+  boolean themed() {
+    return plugin.getConfig().getBoolean("bedrock-ui.json-ui", true);
+  }
+
+  void workbench(Player p, String title, String content, List<Choice> choices) {
+    if (choices.size() != BedrockCircuitWorkspace.BUTTONS)
+      throw new IllegalArgumentException("Invalid workbench schema");
+    showForm(p, title, content, choices, true);
+  }
+
+  private void showForm(
+      Player p, String title, String content, List<Choice> choices, boolean board) {
     if (!allowed(p)) return;
     List<Choice> safe = List.copyOf(choices);
     var ticket = gate.open(p.getUniqueId(), System.currentTimeMillis());
     Object form =
         codec.simple(
-            BedrockUiProtocol.title(title, plugin.getConfig().getBoolean("bedrock-ui.json-ui", true)),
+            board
+                ? BedrockUiProtocol.workbenchTitle(title, themed())
+                : BedrockUiProtocol.title(title, themed()),
             content,
             safe.stream()
                 .map(c ->
@@ -105,7 +130,8 @@ final class BedrockMagicUi implements Listener, AutoCloseable {
     var ticket = gate.open(p.getUniqueId(), System.currentTimeMillis());
     Object form =
         codec.input(
-            BedrockUiProtocol.title(title, plugin.getConfig().getBoolean("bedrock-ui.json-ui", true)),
+            BedrockUiProtocol.title(
+                title, plugin.getConfig().getBoolean("bedrock-ui.json-ui", true)),
             fields,
             values -> answer(p, ticket, () -> submit.accept(values)),
             () -> answer(p, ticket, () -> {}));

@@ -1,5 +1,6 @@
 {
   "ui_defs": [
+    "ui/mona_spellforge_workbench.json",
     "ui/mona_spellforge.json",
     "ui/mona_spellforge_router.json"
   ]

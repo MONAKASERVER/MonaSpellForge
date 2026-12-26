@@ -43,22 +43,20 @@ class BedrockPackTest(unittest.TestCase):
         self.assertEqual('factory',factory['type'])
         self.assertEqual({'long_form':'@mona_spellforge.long_router','custom_form':'@mona_spellforge.custom_router'},factory['control_ids'])
         # Registration contains only our files; the existing Splatoon UI remains independent.
-        self.assertEqual(2,len(defs))
+        self.assertEqual(3,len(defs))
 
     def test_title_routing_matches_server_and_has_complementary_fallback(self):
         java=(ROOT/'paper/src/main/java/net/monacraft/spellforge/paper/BedrockUiProtocol.java').read_text(encoding='utf-8')
         prefix=re.search(r'PREFIX = "([^"]+)"',java).group(1)
-        for kind,base in [('long','long_form'),('custom','custom_form')]:
-            controls=self.ui[kind+'_router']['controls']
-            old=controls[0]['vanilla@server_form.'+base]
-            new=controls[1]['workshop@mona_spellforge.window']
-            expression=old['bindings'][1]['source_property_name']
-            self.assertEqual(f"((#title_text - '{prefix}') = #title_text)",expression)
-            self.assertEqual('(not '+expression+')',new['bindings'][1]['source_property_name'])
-            for title in ['メニュー','Splatoon ロビー','MonaSpellForge | old',prefix+'魔術の命名']:
-                fallback=title.replace(prefix,'')==title
-                self.assertEqual(title.startswith(prefix),not fallback)
-            self.assertEqual('server_form.'+base+'_panel',new['$msf_body'])
+        board=re.search(r'WORKBENCH = "([^"]+)"',java).group(1)
+        regular=f"((#title_text - '{prefix}') = #title_text)"
+        canvas=f"((#title_text - '{board}') = #title_text)"
+        self.assertEqual('('+regular+' and '+canvas+')',self.ui['long_router']['controls'][0]['vanilla@server_form.long_form']['bindings'][1]['source_property_name'])
+        self.assertEqual('(not '+canvas+')',self.ui['long_router']['controls'][2]['circuit@mona_spellforge.window']['bindings'][1]['source_property_name'])
+        self.assertEqual(regular,self.ui['custom_router']['controls'][0]['vanilla@server_form.custom_form']['bindings'][1]['source_property_name'])
+        for title in ['メニュー','Splatoon ロビー',prefix+'装備',board+'回路']:
+            active=[prefix not in title and board not in title,prefix in title,board in title]
+            self.assertEqual(1,sum(active))
 
     def test_reuses_native_input_and_response_controls(self):
         text=self.files['ui/mona_spellforge.json'].decode('utf-8')
@@ -96,5 +94,41 @@ class BedrockPackTest(unittest.TestCase):
             self.assertGreater(height-62,32)
             self.assertGreater(width-78,80)
             self.assertLessEqual(40+height-62,height-19) # Body ends above the footer.
+
+    def test_workbench_cell_actions_and_focus_are_unique(self):
+        graph=json.loads(self.files['ui/mona_spellforge_workbench.json'])
+        board=graph['node_board']['controls']
+        cells=[value for item in board for key,value in item.items() if key.startswith('cell_')]
+        self.assertEqual(25,len(cells))
+        indexes=[];focus=set()
+        for cell in cells:
+            click=cell['controls'][1]['choose@common_buttons.light_text_button']
+            indexes.append(click['collection_index']);focus.add(click['$focus_id'])
+            self.assertEqual('button.form_button_click',click['$pressed_button_name'])
+        self.assertEqual(list(range(25)),indexes)
+        tools=graph['editor_tools']['controls']
+        for item in tools:
+            click=next(iter(item.values()));indexes.append(click['collection_index']);focus.add(click['$focus_id'])
+        self.assertEqual(list(range(25))+list(range(27,39)),indexes)
+        self.assertEqual(37,len(focus))
+        for item in cells:
+            c=item['controls'][1]['choose@common_buttons.light_text_button']
+            for key in ['$focus_override_left','$focus_override_right','$focus_override_up','$focus_override_down']:
+                self.assertIn(c[key],focus)
+        self.assertEqual(25,board[0]['wire_state']['collection_index'])
+        self.assertEqual(26,graph['node_inspector']['collection_index'])
+        self.assertEqual([640,430],self.ui['long_router']['controls'][2]['circuit@mona_spellforge.window']['max_size'])
+
+    def test_wire_vocabulary_and_assets_are_bounded(self):
+        graph=json.loads(self.files['ui/mona_spellforge_workbench.json'])
+        lines={k:v for item in graph['node_board']['controls'] for k,v in item.items() if re.fullmatch(r'[IO][0-9]+_[012]|H[0-4]_[0-5]_[012]|V[0-5]_[0-9]_[012]',k)}
+        self.assertEqual(420,len(lines))
+        for token,control in lines.items():
+            self.assertIn('|'+token+'|',control['bindings'][0]['source_property_name'])
+            self.assertEqual('wire_state',control['bindings'][0]['source_control_name'])
+            self.assertIn(control['texture']+'.png',self.files)
+        for category in ['empty','trigger','element','shape','target','modifier','logic']:
+            for suffix in ['', '_selected']:
+                self.assertIn('textures/monaspellforge/node_'+category+suffix+'.png',self.files)
 
 if __name__=='__main__':unittest.main()

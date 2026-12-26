@@ -103,4 +103,16 @@ class BedrockFormCodecTest {
     assertEquals(1, values.size());
     assertEquals(1, closed.get());
   }
+
+  @Test
+  void workbenchPreservesEveryNativeButtonIndex() {
+    var buttons = new ArrayList<BedrockFormCodec.Button>();
+    for(int i=0;i<BedrockCircuitWorkspace.BUTTONS;i++)buttons.add(new BedrockFormCodec.Button("node/action "+i));
+    for(int index=0;index<BedrockCircuitWorkspace.BUTTONS;index++){
+      if(index==BedrockCircuitWorkspace.WIRES||index==BedrockCircuitWorkspace.INSPECTOR)continue;
+      var result=new AtomicInteger(-1);
+      var form=codec.simple(BedrockUiProtocol.workbenchTitle("炎弾",true),"ノード25 / 配線8",buttons,result::set,()->{});
+      answer(form,Integer.toString(index));assertEquals(index,result.get());
+    }
+  }
 }

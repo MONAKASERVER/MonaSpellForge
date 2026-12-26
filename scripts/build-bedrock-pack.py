@@ -3,6 +3,7 @@ from pathlib import Path
 import hashlib
 import json
 import re
+import runpy
 import struct
 import uuid
 import zipfile
@@ -62,6 +63,17 @@ def build():
         path=f'textures/monaspellforge/{name}'
         files[path+'.png']=panel_png(fill,border)
         files[path+'.json']=json.dumps({'nineslice_size':2,'base_size':[16,16]},indent=2).encode()
+    palettes={'empty':(42,72,82,220),'trigger':(194,144,57,255),'element':(191,90,68,255),'shape':(76,133,194,255),'target':(64,166,143,255),'modifier':(157,112,188,255),'logic':(170,164,87,255)}
+    for name,color in palettes.items():
+        files[f'textures/monaspellforge/node_{name}.png']=panel_png((14,32,43,245),color)
+        files[f'textures/monaspellforge/node_{name}_selected.png']=panel_png((25,69,82,255),(152,245,255,255))
+        for suffix in ['', '_selected']:
+            files[f'textures/monaspellforge/node_{name}{suffix}.json']=json.dumps({'nineslice_size':2,'base_size':[16,16]}).encode()
+    files['textures/monaspellforge/clear.png']=encode_png(bytearray(16*16*4),16)
+    for i,color in enumerate([(229,178,80,255),(103,168,221,255),(145,241,255,255)]):
+        files[f'textures/monaspellforge/wire_{i}.png']=encode_png(bytearray(list(color)*16*16),16)
+    generator=runpy.run_path(str(ROOT/'scripts/bedrock_workbench_ui.py'))
+    files['ui/mona_spellforge_workbench.json']=(json.dumps(generator['definition'](),ensure_ascii=False,indent=2)+'\n').encode('utf-8')
     for source in (ROOT/'bedrock'/'ui').glob('*.json'):
         # Canonical newlines also keep Windows Git autocrlf from changing the artifact hash.
         data=json.loads(source.read_text(encoding='utf-8'))
