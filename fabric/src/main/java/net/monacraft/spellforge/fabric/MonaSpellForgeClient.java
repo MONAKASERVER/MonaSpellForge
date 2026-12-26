@@ -42,8 +42,10 @@ public final class MonaSpellForgeClient implements ClientModInitializer {
         PayloadTypeRegistry.clientboundPlay().register(BridgePayload.TYPE,BridgePayload.CODEC);
         ClientPlayNetworking.registerGlobalReceiver(BridgePayload.TYPE,(payload,context)->context.client().execute(()->receive(context.client(),payload.data())));
         ClientPlayConnectionEvents.JOIN.register((handler,sender,client)->send(new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.HELLO,UUID.randomUUID(),"",null,0,"fabric-26.1.2;fragments=210;compat-fragments=107")));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->{sessionToken="";workbench=null;pendingNameRequest=null;pendingNameParent=null;ArcSysDeveloperBridge.stopBridge();});
+        ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->{sessionToken="";workbench=null;pendingNameRequest=null;pendingNameParent=null;ArcSysDeveloperBridge.stopBridge();DesktopWorkspaceBridge.stop();});
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING.register(client -> DesktopWorkspaceBridge.stop());
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            DesktopWorkspaceBridge.tick(workbench);
             while (workbenchKey.consumeClick()) if (client.player != null) toggleWorkbench();
             while (hudKey.consumeClick()) if (client.player != null && client.screen == null) hudVisible = !hudVisible;
             while (radialKey.consumeClick()) {
@@ -85,7 +87,7 @@ public final class MonaSpellForgeClient implements ClientModInitializer {
                 if(parent instanceof ForgeLibraryScreen screen){screen.accept(frame);client.setScreen(screen);return;}
                 client.setScreen(new ForgeLibraryScreen(parent,library,frame.sessionToken()));
             }else if(workbench != null && (frame.circuitId() == null || workbench.circuitId().equals(frame.circuitId())) && (frame.type() == SpellForgeProtocol.Type.EDITOR_DATA || frame.type() == SpellForgeProtocol.Type.SAVE_RESULT
-                    || frame.type() == SpellForgeProtocol.Type.VALIDATE_RESULT || frame.type() == SpellForgeProtocol.Type.CONFLICT))workbench.accept(frame);
+                    || frame.type() == SpellForgeProtocol.Type.VALIDATE_RESULT || frame.type() == SpellForgeProtocol.Type.CONFLICT || frame.type() == SpellForgeProtocol.Type.ERROR && workbench.desktopWriting()))workbench.accept(frame);
             else if(client.screen instanceof SpellForgeScreen screen)screen.accept(frame);
             else if(client.screen instanceof ArcCoreScreen screen)screen.accept(frame);
             else if(client.screen instanceof ArcCodeEditorScreen screen)screen.accept(frame);

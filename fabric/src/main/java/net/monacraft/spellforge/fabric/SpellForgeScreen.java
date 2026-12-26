@@ -98,6 +98,10 @@ public final class SpellForgeScreen extends Screen {
     private boolean playing;
     private boolean initialViewFitted;
     private Circuit circuit;
+    private boolean desktopWritePending;
+    private Circuit desktopDirtyCircuit;
+    private String desktopDirtySaved;
+    private boolean desktopDirty;
     private String savedSnapshot;
     private CompilationResult validation;
     private List<OwnedFragment> palette = List.of();
@@ -152,13 +156,14 @@ public final class SpellForgeScreen extends Screen {
             windows = new WorkbenchWindows(width, height, vr); WorkbenchPreferences.load(windows);
         } else windows.viewport(width, height);
         windowWidgets.clear(); dockWidgets.clear(); nameBox = null; searchBox = null; operatorManaBox = null;
-        int dockWidth = Math.max(24, (width - 16 - 7 * 4) / 8), dx = 8;
+        int dockWidth = Math.max(24, (width - 16 - 8 * 4) / 9), dx = 8;
         for (Panel panel : Panel.values()) {
             String label = (windows.window(panel).visible ? "● " : "") + panel.title;
             dockButton(label, dx, dockWidth, () -> { windows.toggle(panel); persistLayout(); rebuildWidgets(); }); dx += dockWidth + 4;
         }
         dockButton("命名", dx, dockWidth, () -> minecraft.setScreen(new SpellNameScreen(this, circuit, token))); dx += dockWidth + 4;
         dockButton("プレイ", dx, dockWidth, this::enterPlay); dx += dockWidth + 4;
+        dockButton("3画面", dx, dockWidth, () -> { MonaSpellForgeClient.keepWorkbench(this); DesktopWorkspaceBridge.open(this); enterPlay(); }); dx += dockWidth + 4;
         dockButton("整列", dx, dockWidth, () -> { windows.reset(); persistLayout(); rebuildWidgets(); });
         Rect controls = panelContent(Panel.CONTROLS);
         if (expanded(Panel.CONTROLS)) {
@@ -242,8 +247,39 @@ public final class SpellForgeScreen extends Screen {
         }, Component.literal("未保存の変更があります"), Component.literal("保存せずに編集画面を閉じますか？"),
                 Component.literal("保存せずに閉じる"), Component.literal("編集へ戻る")));
     }
+    net.monacraft.spellforge.desktop.DesktopProtocol.Snapshot desktopSnapshot(long version) {
+        if (desktopDirtyCircuit != circuit || !java.util.Objects.equals(desktopDirtySaved, savedSnapshot)) {
+            desktopDirtyCircuit=circuit; desktopDirtySaved=savedSnapshot;
+            desktopDirty=!MonaSpellForgeClient.json(circuit).equals(savedSnapshot);
+        }
+        return new net.monacraft.spellforge.desktop.DesktopProtocol.Snapshot(version, circuit, palette, operatorMode,
+            customNames, status == null ? "" : status.getString(), validation == null ? List.of() : validation.issues(),
+            desktopWritePending, desktopDirty);
+    }
+    void desktopCommand(net.monacraft.spellforge.desktop.DesktopProtocol.Command command) {
+        if (desktopWritePending && !command.action().equals("game")) throw new IllegalStateException("保存完了を待ってください");
+        if (dragStartCircuit != null || draggingNode != null || draggingFragment != null || draggingPort != null) throw new IllegalStateException("ゲーム側のドラッグを終えてください");
+        switch(command.action()) {
+            case "edit", "save" -> {
+                if (command.circuit() != null) {
+                    net.monacraft.spellforge.desktop.DesktopEdits.validate(circuit, command.circuit(), palette, operatorMode);
+                    if (!circuit.equals(command.circuit())) { saveHistory(); circuit=command.circuit(); syncNameBox(); refreshValidation(); }
+                }
+                if(command.action().equals("save")) send(SpellForgeProtocol.Type.SAVE_REQ);
+            }
+            case "validate" -> send(SpellForgeProtocol.Type.VALIDATE_REQ);
+            case "undo" -> undo();
+            case "redo" -> redo();
+            case "stow" -> { if(node(command.node())==null) throw new IllegalArgumentException("ノードが見つかりません"); stowNode(command.node()); }
+            case "game" -> { enterPlay(); org.lwjgl.glfw.GLFW.glfwFocusWindow(minecraft.getWindow().handle()); }
+            default -> throw new IllegalArgumentException("未対応の操作です");
+        }
+    }
+    boolean desktopWriting() { return desktopWritePending; }
+    void desktopError(String message) { setError(message); }
     UUID circuitId() { return circuit.circuitId(); }
     void accept(SpellForgeProtocol.Frame frame) {
+        if (frame.type() == SpellForgeProtocol.Type.SAVE_RESULT || frame.type() == SpellForgeProtocol.Type.CONFLICT || frame.type() == SpellForgeProtocol.Type.ERROR) desktopWritePending = false;
         switch (frame.type()) {
             case EDITOR_DATA -> acceptPalette(frame.payload());
             case VALIDATE_RESULT -> acceptValidation(frame.payload());
@@ -377,11 +413,15 @@ public final class SpellForgeScreen extends Screen {
     }
 
     private void send(SpellForgeProtocol.Type type) {
+        if (desktopWritePending) return;
+        if (!MonaSpellForgeClient.connected()) { setError("サーバーと接続されていません"); return; }
+        if (type == SpellForgeProtocol.Type.SAVE_REQ) desktopWritePending = true;
         UUID request = UUID.randomUUID();
-        MonaSpellForgeClient.send(new SpellForgeProtocol.Frame(type, request, token, circuit.circuitId(),
-                circuit.revision(), MonaSpellForgeClient.json(circuit)));
         status = Component.literal(type == SpellForgeProtocol.Type.SAVE_REQ ? "保存要求を送信しました" : "サーバーで検証しています…");
         statusColor = STATUS_WARNING;
+        try { MonaSpellForgeClient.send(new SpellForgeProtocol.Frame(type, request, token, circuit.circuitId(),
+                circuit.revision(), MonaSpellForgeClient.json(circuit))); }
+        catch(RuntimeException error) { desktopWritePending=false; setError("送信できませんでした: " + readableFileError(error)); }
     }
 
     private void exportArc() {
@@ -938,6 +978,7 @@ public final class SpellForgeScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (desktopWritePending) return true;
         int mouseX = (int) event.x();
         int mouseY = (int) event.y();
         int button = event.button();
@@ -1049,6 +1090,7 @@ public final class SpellForgeScreen extends Screen {
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        if (desktopWritePending) return true;
         int mouseX = (int) event.x();
         int mouseY = (int) event.y();
         if (windows.drag(mouseX, mouseY)) { rebuildWidgets(); return true; }
@@ -1120,7 +1162,13 @@ public final class SpellForgeScreen extends Screen {
     }
 
     @Override
+    public boolean charTyped(net.minecraft.client.input.CharacterEvent event) {
+        return desktopWritePending || super.charTyped(event);
+    }
+
+    @Override
     public boolean keyPressed(KeyEvent event) {
+        if (desktopWritePending) return true;
         if (MovementWhileEditing.consumes(event)) return true;
         if (!(getFocused() instanceof EditBox) && MonaSpellForgeClient.isWorkbenchKey(event)) { MonaSpellForgeClient.toggleWorkbench(); return true; }
         if (getFocused() instanceof EditBox && event.hasControlDown()
@@ -1297,7 +1345,7 @@ public final class SpellForgeScreen extends Screen {
     }
 
     private void stowNode(UUID nodeId) {
-        if (nodeId == null) return;
+        if (nodeId == null || desktopWritePending) return;
         saveHistory();
         List<CircuitNode> nodes = circuit.nodes().stream().filter(node -> !node.nodeId().equals(nodeId)).toList();
         List<CircuitEdge> edges = circuit.edges().stream().filter(edge -> !edge.sourceNodeId().equals(nodeId)
@@ -1312,6 +1360,7 @@ public final class SpellForgeScreen extends Screen {
         JsonObject request = new JsonObject();
         request.addProperty("nodeId", nodeId.toString());
         request.add("circuit", MonaSpellForgeClient.gson().toJsonTree(circuit));
+        desktopWritePending = true;
         MonaSpellForgeClient.send(new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.STOW_NODE_REQ,
                 UUID.randomUUID(), token, circuit.circuitId(), circuit.revision(), request.toString()));
         status = Component.literal("ノードを所持一覧へ戻しています…");
@@ -1350,17 +1399,23 @@ public final class SpellForgeScreen extends Screen {
         redo.clear();
     }
 
+    private Circuit desktopHistory(Circuit prior) {
+        return new Circuit(circuit.circuitId(), circuit.ownerId(), prior.name(), circuit.revision(), circuit.schemaVersion(),
+            prior.nodes(), prior.edges(), circuit.createdAt(), prior.updatedAt());
+    }
     private void undo() {
         if (undo.isEmpty()) return;
         redo.push(circuit);
-        circuit = undo.pop();
+        circuit = desktopHistory(undo.pop());
+        syncNameBox();
         refreshValidation();
     }
 
     private void redo() {
         if (redo.isEmpty()) return;
         undo.push(circuit);
-        circuit = redo.pop();
+        circuit = desktopHistory(redo.pop());
+        syncNameBox();
         refreshValidation();
     }
 

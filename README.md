@@ -1,5 +1,7 @@
 # MonaSpellForge
 
+Fabric alpha.27は最大3モニターに対応しています。ゲーム内工房の「3画面」から、回路と欠片・詳細設定を2つの独立したOSウィンドウへ出せます。追加・配線・命名・設定変更はゲーム内と同期します。[使い方と検証範囲](docs/multi-monitor-ja.md)。クライアントのみの更新で、Paperの更新・サーバー再起動は不要です。
+
 Fabric alpha.24では、回路画面を移動・サイズ変更できる5つのウィンドウへ変更しました。Gで工房操作と通常プレイを切り替え、ピン留め窓はHUDとして残せます。VivecraftのGUIポインターとVRキーボードの任意連携も追加しています（VR実機は未検証）。[可動ウィンドウ・VRの操作ガイド](docs/workspace-and-vr-ja.md)を参照してください。Paper alpha.22と組み合わせて利用できます。
 
 Fabric alpha.23では、GUIスケールや画面の高さによって術式一覧・ページ切替・操作ボタンが重なる問題を修正しています。クライアントのみの表示修正で、Paper alpha.22と組み合わせて使用できます。
@@ -23,8 +25,8 @@ $env:JAVA_HOME='C:\path\to\jdk-25'
 
 成果物:
 
-- `paper/build/libs/MonaSpellForge-Paper-2.0.0-alpha.26.jar`
-- `fabric/build/libs/MonaSpellForge-Fabric-26.1.2-2.0.0-alpha.26.jar`
+- `paper/build/libs/MonaSpellForge-Paper-2.0.0-alpha.27.jar`
+- `fabric/build/libs/MonaSpellForge-Fabric-26.1.2-2.0.0-alpha.27.jar`
 
 Paper JARをサーバーの`plugins`へ、Fabric JARを各Javaクライアントの`mods`へ配置します。ModがないJava版・統合版は54スロットのサーバーGUIを利用できます。
 
@@ -79,3 +81,13 @@ Java版・統合版共通のWebエディターは、ゲーム内で `/msf web` �
 ## alpha.26の魔術拡張
 
 属性20種、対象フィルター、発動条件、具現化・召喚・領域、創造欠片を追加しました。試験版の操作・制約・更新方法は[拡張ガイド](docs/expansion-alpha26-ja.md)を確認してください。新機能を使うにはPaper版もalpha.26へ更新してください。本番への反映と再起動は別途必要です。
+
+## 補助デスクトップUIの開発
+
+`desktop` モジュールはJava Swingで実装した独立プロセスです。Fabricのビルド時に実行JARを内包するため、利用者はFabric JARのみを入れ替えます。MinecraftのAWT headless設定やGLFWコンテキストは変更しません。
+
+`./gradlew :shared:test :desktop:test :fabric:test :fabric:build` で通常の検証、デスクトップ環境で `./gradlew :desktop:test -PdesktopUiTest` を追加すると実際のウィンドウ操作と補助プロセスの通信・終了を検証します。表示確認画像は `artifacts/desktop-alpha27/` に出力します。`./gradlew :fabric:runClient -PworkspacePreview -PdesktopPreview` はサーバー未接続の使い捨てFabricクライアントで補助プロセスとの命名・保存の往復を検証します。
+
+補助UIとの通信は127.0.0.1の一時TCPポートに限定し、起動ごとのランダム値で認証します。Paperのセッショントークンは補助UIへ渡しません。Minecraftクライアントスレッドで編集世代・回路ID・所有者・所持欠片・ポート型などを検証した後、既存のPaper保存プロトコルを使用します。一般ユーザーのOP設定や未所持欠片は許可しません。通信サイズ上限は2 MBで、入出力はゲーム描画スレッド外で処理します。
+
+同梱するデスクトップUIはGson 2.13.2（Apache-2.0）を使用します。SwingはJava標準ライブラリです。詳細は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) を参照してください。

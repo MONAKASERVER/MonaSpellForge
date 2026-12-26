@@ -37,6 +37,7 @@ loom {
         named("client") {
             if (project.hasProperty("workspacePreview")) {
                 vmArg("-Dmonaspellforge.preview=true")
+                if (project.hasProperty("desktopPreview")) vmArg("-Dmonaspellforge.desktopPreview=true")
                 if (project.hasProperty("expansionLive")) vmArg("-Dmonaspellforge.expansionLive=true")
                 if (project.hasProperty("previewParameters")) vmArg("-Dmonaspellforge.previewParameters=true")
                 if (project.hasProperty("previewFixes")) vmArg("-Dmonaspellforge.previewFixes=true")
@@ -44,5 +45,15 @@ loom {
                 programArgs("--width", "1280", "--height", "800")
             }
         }
+    }
+}
+
+// The desktop UI runs in its own lightweight JVM; Minecraft keeps its headless AWT setting.
+val desktopHelper = project(":desktop").layout.buildDirectory.file("libs/MonaSpellForge-Desktop-${project.version}.jar")
+tasks.processResources {
+    dependsOn(":desktop:shadowJar")
+    from(desktopHelper) {
+        into("assets/monaspellforge/desktop")
+        rename { "desktop-helper.jar" }
     }
 }
