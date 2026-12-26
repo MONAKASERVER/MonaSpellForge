@@ -31,6 +31,10 @@ public final class MonaSpellForgeClient implements ClientModInitializer {
     private static boolean hudVisible = true;
     private static long lastWorkbenchToggle;
     private static volatile String sessionToken = "";
+    private static java.util.List<net.monacraft.spellforge.model.SpellModel.CircuitSummary> completionCircuits=java.util.List.of();
+    private static final CompletionRequests completionRequests=new CompletionRequests();
+    static java.util.List<net.monacraft.spellforge.model.SpellModel.CircuitSummary> completionCircuits(){return completionCircuits;}
+    static void requestCompletionLibrary(){if(sessionToken.isBlank())return;UUID request=completionRequests.begin();send(new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.CIRCUIT_LIBRARY_REQ,request,sessionToken,null,0,""));}
     @Override public void onInitializeClient(){
         radialKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.monaspellforge.radial_select", InputConstants.Type.KEYSYM, InputConstants.KEY_R, CATEGORY));
         workbenchKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.monaspellforge.workbench", InputConstants.Type.KEYSYM, InputConstants.KEY_G, CATEGORY));
@@ -43,7 +47,7 @@ public final class MonaSpellForgeClient implements ClientModInitializer {
         PayloadTypeRegistry.clientboundPlay().register(BridgePayload.TYPE,BridgePayload.CODEC);
         ClientPlayNetworking.registerGlobalReceiver(BridgePayload.TYPE,(payload,context)->context.client().execute(()->receive(context.client(),payload.data())));
         ClientPlayConnectionEvents.JOIN.register((handler,sender,client)->send(new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.HELLO,UUID.randomUUID(),"",null,0,"fabric-26.1.2;fragments=210;compat-fragments=107;magic-equipment=1")));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->{sessionToken="";workbench=null;magicEquipment=null;pendingNameRequest=null;pendingNameParent=null;ArcSysDeveloperBridge.stopBridge();DesktopWorkspaceBridge.stop();});
+        ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->{sessionToken="";completionCircuits=java.util.List.of();completionRequests.clear();workbench=null;magicEquipment=null;pendingNameRequest=null;pendingNameParent=null;ArcSysDeveloperBridge.stopBridge();DesktopWorkspaceBridge.stop();});
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING.register(client -> DesktopWorkspaceBridge.stop());
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             DesktopWorkspaceBridge.tick(workbench);
@@ -61,6 +65,8 @@ public final class MonaSpellForgeClient implements ClientModInitializer {
     static void receive(net.minecraft.client.Minecraft client,byte[] data){
         try{
             var frame=SpellForgeProtocol.decode(data);
+            if(!frame.sessionToken().isBlank()&&!frame.sessionToken().equals(sessionToken)){completionCircuits=java.util.List.of();completionRequests.clear();}
+            if(frame.type()==SpellForgeProtocol.Type.ERROR&&completionRequests.consume(frame.requestId()))return;
             if(ArcSysDeveloperBridge.forward(frame))return;
             if(frame.type()==SpellForgeProtocol.Type.MAGIC_EQUIP_OPEN){sessionToken=frame.sessionToken();magicEquipment=new MagicEquipmentScreen(client.screen,sessionToken,frame.payload());client.setScreen(magicEquipment);return;}
             if(magicEquipment!=null&&(frame.type()==SpellForgeProtocol.Type.MAGIC_EQUIP_DATA||frame.type()==SpellForgeProtocol.Type.ERROR)&&magicEquipment.accept(frame))return;
@@ -86,6 +92,8 @@ public final class MonaSpellForgeClient implements ClientModInitializer {
                     }else{workbench = new SpellForgeScreen(client.screen,circuit,frame.sessionToken());client.setScreen(workbench);}
                 }
             }else if(frame.type()==SpellForgeProtocol.Type.CIRCUIT_LIBRARY){
+                CircuitLibrary completionLibrary=GSON.fromJson(frame.payload(),CircuitLibrary.class);completionCircuits=java.util.List.copyOf(completionLibrary.circuits());
+                if(completionRequests.consume(frame.requestId()))return;
                 if(client.screen instanceof ForgeLibraryScreen screen) { screen.accept(frame); return; }
                 CircuitLibrary library=GSON.fromJson(frame.payload(),CircuitLibrary.class);
                 net.minecraft.client.gui.screens.Screen parent=client.screen;

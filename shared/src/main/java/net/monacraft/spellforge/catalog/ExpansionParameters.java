@@ -5,28 +5,26 @@ import net.monacraft.spellforge.model.SpellModel.*;
 
 public final class ExpansionParameters {
   public static List<String> keys(String id) {
-    if(id.equals("ARCSYS_CORE"))return List.of("number_in","boolean_in","equipment_input");
+    if (id.equals("SUMMON_ON_END")) return List.of("end_spell_uuid");
+    if (id.equals("SUMMON_CAST")) return List.of("spell_uuid");
+    if (id.equals("SUMMON_BEHAVIOR")) return List.of("command", "condition", "threshold");
+    if (id.equals("SUMMON_COMMAND")) return List.of("command");
+    if (id.equals("SUMMON_LINK")) return List.of();
+    if (id.equals("ARCSYS_CORE")) return List.of("number_in", "boolean_in", "equipment_input");
     if (id.equals("MAGNETIC")) return List.of("pole");
-    if (id.equals("SPATIAL") || id.equals("POSITION_TARGET")) return List.of("mode", "x", "y", "z");
+    if (id.equals("SPATIAL")) return List.of("mode", "x", "y", "z");
+    if (id.equals("POSITION_TARGET")) return List.of("x", "y", "z");
     if (id.equals("MARKED_TARGET")) return List.of("mark");
     if (id.equals("UUID_TARGET")
         || id.equals("ADMIN_INTERRUPT")
         || id.equals("SPELL_INSTANCE_TARGET")) return List.of("uuid", "owner");
-    if (id.startsWith("ON_")) return List.of("threshold", "seconds", "count", "radius", "cooldown");
-    if (ExpansionCatalog.ids(Category.SHAPE).contains(id) || id.startsWith("SUMMON_"))
-      return List.of(
-          "duration",
-          "upkeep",
-          "radius",
-          "command",
-          "condition",
-          "threshold",
-          "spell_uuid",
-          "end_spell_uuid",
-          "restricted",
-          "x",
-          "y",
-          "z");
+    if (id.equals("ON_LOW_HP") || id.equals("ON_LOW_MANA")) return List.of("threshold", "cooldown");
+    if (id.equals("ON_COMBO")) return List.of("count", "cooldown");
+    if (id.equals("ON_STATIONARY")) return List.of("seconds", "cooldown");
+    if (id.startsWith("ON_")) return List.of("cooldown");
+    if (id.equals("RESTRICTED_ZONE")) return List.of("duration", "upkeep", "radius", "restricted");
+    if (ExpansionCatalog.ids(Category.SHAPE).contains(id))
+      return List.of("duration", "upkeep", "radius");
     return List.of("seconds", "count", "radius");
   }
 
@@ -36,7 +34,17 @@ public final class ExpansionParameters {
       if (v == null || v.length() > 256 || v.codePoints().anyMatch(Character::isISOControl))
         return "入力値が不正です: " + k;
       if (v.isBlank()) continue;
-      if(k.equals("equipment_input")&&!Set.of("charge","damage","blocked_damage","fall_distance","combo","dash_distance","target_hp_ratio","bow_force").contains(v))return "装備入力名が不正です";
+      if (k.equals("equipment_input")
+          && !Set.of(
+                  "charge",
+                  "damage",
+                  "blocked_damage",
+                  "fall_distance",
+                  "combo",
+                  "dash_distance",
+                  "target_hp_ratio",
+                  "bow_force")
+              .contains(v)) return "装備入力名が不正です";
       if (Set.of(
               "threshold",
               "seconds",
