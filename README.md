@@ -1,5 +1,7 @@
 # MonaSpellForge
 
+Fabric alpha.23では、GUIスケールや画面の高さによって術式一覧・ページ切替・操作ボタンが重なる問題を修正しています。クライアントのみの表示修正で、Paper alpha.22と組み合わせて使用できます。
+
 ArcSysの包括的な日本語ドキュメント: [ArcSys 2.0 完全Wiki](docs/ARCSYS_COMPLETE_WIKI_JA.md)
 
 ArcSys CLIの導入・コマンド・出力形式・CI利用: [ArcSys CLI 完全Wiki](docs/ARCSYS_CLI_COMPLETE_WIKI_JA.md)
