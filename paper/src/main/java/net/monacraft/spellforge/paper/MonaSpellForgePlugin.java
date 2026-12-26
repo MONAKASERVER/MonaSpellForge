@@ -28,6 +28,7 @@ public final class MonaSpellForgePlugin extends JavaPlugin {
     private SpellEquipmentService equipment;
     private MagicEquipmentService magicEquipment;
     private EquipmentRuntime equipmentRuntime;
+    private BedrockMagicUi bedrockUi;
 
     private CustomFragmentService customFragments;
     @Override public void onEnable() {
@@ -79,6 +80,15 @@ public final class MonaSpellForgePlugin extends JavaPlugin {
             equipmentRuntime=new EquipmentRuntime(this,magicEquipment,equipment,spells,mana,circuits);
             equipment.runtime(equipmentRuntime);stones.equipmentRuntime(equipmentRuntime);
             magicEquipment.features(customFragments,circuits,equipmentRuntime);
+            if(Bukkit.getPluginManager().isPluginEnabled("floodgate")&&getConfig().getBoolean("bedrock-ui.enabled",true)){
+                try{
+                    bedrockUi=new BedrockMagicUi(this,magicEquipment,equipment,editor);
+                    bedrockUi.editor(new BedrockCircuitUi(bedrockUi,circuits,fragments,database,embedding));
+                    magicEquipment.bedrock(bedrockUi);editor.bedrock(bedrockUi);equipmentRuntime.bedrock(bedrockUi);
+                    Bukkit.getPluginManager().registerEvents(bedrockUi,this);
+                    getLogger().info("Bedrock native touch/controller forms enabled via Floodgate");
+                }catch(ReflectiveOperationException|RuntimeException|LinkageError error){getLogger().warning("Bedrock forms unavailable; chest GUI remains available: "+error);}
+            }
             getCommand("magicequip").setExecutor((sender,command,label,args)->{if(sender instanceof org.bukkit.entity.Player player)magicEquipment.command(player,args);else sender.sendMessage("Player only");return true;});
             getCommand("magicequip").setTabCompleter((sender,command,label,args)->args.length==1?java.util.List.of("paper","reserve","set","sets","give"):args.length==2&&args[0].equalsIgnoreCase("set")?net.monacraft.spellforge.equipment.EquipmentSettings.LABELS.keySet().stream().sorted().toList():args.length==2&&args[0].equalsIgnoreCase("sets")?java.util.List.of("save","load","delete"):java.util.List.of());
 
@@ -108,7 +118,7 @@ public final class MonaSpellForgePlugin extends JavaPlugin {
             getLogger().severe("MonaSpellForge could not start: "+error.getMessage());error.printStackTrace();Bukkit.getPluginManager().disablePlugin(this);
         }
     }
-    @Override public void onDisable(){if(equipmentRuntime!=null)equipmentRuntime.close();if(magicEquipment!=null)magicEquipment.close();if(customFragments!=null)try{customFragments.close();}catch(Exception e){getLogger().warning(e.toString());}if(equipment!=null)equipment.close();if(webEditor!=null)webEditor.close();if(arcRuntime!=null)arcRuntime.close();if(spells!=null)spells.shutdown();if(hud!=null)hud.close();if(mana!=null)mana.close();if(database!=null)try{database.close();}catch(Exception e){getLogger().warning("DB close failed: "+e.getMessage());}}
+    @Override public void onDisable(){if(bedrockUi!=null)bedrockUi.close();if(equipmentRuntime!=null)equipmentRuntime.close();if(magicEquipment!=null)magicEquipment.close();if(customFragments!=null)try{customFragments.close();}catch(Exception e){getLogger().warning(e.toString());}if(equipment!=null)equipment.close();if(webEditor!=null)webEditor.close();if(arcRuntime!=null)arcRuntime.close();if(spells!=null)spells.shutdown();if(hud!=null)hud.close();if(mana!=null)mana.close();if(database!=null)try{database.close();}catch(Exception e){getLogger().warning("DB close failed: "+e.getMessage());}}
     java.util.Map<String,String> customNames(org.bukkit.entity.Player p,java.util.Set<java.util.UUID> instances){return customFragments.names(p.getUniqueId(),instances);}
     private void saveResourceIfMissing(String name){if(!new File(getDataFolder(),name).exists())saveResource(name,false);}
     private FragmentCatalog configuredCatalog() {

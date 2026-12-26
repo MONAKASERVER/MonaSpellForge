@@ -48,6 +48,9 @@ final class MagicEquipmentService implements Listener, AutoCloseable {
   private final MagicEquipmentMenu menu;
   private BiFunction<Player, UUID, Boolean> editor = (p, id) -> false;
   private Predicate<Player> mod = p -> false;
+  private BedrockMagicUi bedrock;
+  void bedrock(BedrockMagicUi ui){bedrock=ui;}
+  void selectSupport(Player p,String id,UUID target){runtime.selectSupport(p,id,target);}
   private java.util.function.BiPredicate<Player,String> modDetail=(p,id)->false;
   void detailIntegration(java.util.function.BiPredicate<Player,String> opener){modDetail=opener;}
 
@@ -146,11 +149,13 @@ final class MagicEquipmentService implements Listener, AutoCloseable {
   }
 
   void open(Player player) {
+    if(bedrock!=null&&bedrock.open(player))return;
     if (!mod.test(player)) menu.overview(player, "");
   }
 
   void openDetail(Player player, String instance) {
     selectInstance(player, instance);
+    if(bedrock!=null&&bedrock.detail(player,instance))return;
     if(!modDetail.test(player,instance))menu.detail(player, instance, "");
   }
 

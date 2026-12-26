@@ -34,6 +34,12 @@ tasks.shadowJar {
 
 tasks.build { dependsOn(tasks.shadowJar) }
 
+tasks.test {
+    providers.gradleProperty("bedrockSdkJar").orNull?.let {
+        systemProperty("bedrock.sdk.jar", rootProject.file(it).absolutePath)
+    }
+}
+
 // Optional disposable integration server. Never included in the production JAR.
 if (project.hasProperty("expansionSmoke")) {
     val smoke by sourceSets.creating {

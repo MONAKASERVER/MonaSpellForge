@@ -1257,6 +1257,7 @@ final class EquipmentRuntime implements Listener, AutoCloseable {
   }
 
   private void picker(Player player, SpellEquipmentService.OwnedEquipment item, boolean allies) {
+    if(bedrock!=null&&bedrock.picker(player,item.instance(),allies))return;
     Picker p = new Picker(player.getUniqueId());
     p.inventory =
         Bukkit.createInventory(
@@ -1325,6 +1326,14 @@ final class EquipmentRuntime implements Listener, AutoCloseable {
     p.inventory.setItem(26, icon(Material.DIAMOND_CHESTPLATE, "装備の詳細設定", List.of()));
     p.actions.put(26, () -> rig.openDetail(player, item.instance()));
     player.openInventory(p.inventory);
+  }
+
+  private BedrockMagicUi bedrock;
+  void bedrock(BedrockMagicUi ui){bedrock=ui;}
+  void selectSupport(Player player,String instance,UUID id){
+    var item=rig.find(player,instance);var target=Bukkit.getPlayer(id);
+    if(item==null||!item.kind().equals("SCEPTER")||target==null||!target.getWorld().equals(player.getWorld())||target.getLocation().distanceSquared(player.getLocation())>24*24||(target!=player&&!DefaultSpellService.allied(player,target)))throw new IllegalArgumentException("24ブロック以内の味方を選んでください");
+    supportTargets.put(instance,id);
   }
 
   @EventHandler(priority = EventPriority.HIGHEST)

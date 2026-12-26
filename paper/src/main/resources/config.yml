@@ -96,3 +96,7 @@ equipment:
   shared-load:
     player-per-tick: 200
     server-per-tick: 2048
+
+# Bedrock native forms via optional Floodgate; Java and the legacy chest UI remain available.
+bedrock-ui:
+  enabled: true

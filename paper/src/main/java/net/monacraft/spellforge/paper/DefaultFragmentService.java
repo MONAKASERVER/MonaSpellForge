@@ -90,12 +90,7 @@ final class DefaultFragmentService implements FragmentService {
                 .sorted(Comparator.comparingInt(DefaultFragmentService::rarityOrder)).toList();
     }
     FragmentDefinition randomDefinition(String rarity, int level) {
-        if (rarity == null || level < 1 || level > 5) return null;
-        List<FragmentDefinition> eligible = catalog.all().stream()
-                .filter(definition -> !definition.id().equals("CUSTOM_FRAGMENT")&&!net.monacraft.spellforge.catalog.ExpansionCatalog.operatorOnly(definition.id()))
-                .filter(definition -> definition.rarity().equalsIgnoreCase(rarity.trim()))
-                .filter(definition -> level <= definition.maxLevel())
-                .sorted(Comparator.comparing(FragmentDefinition::id)).toList();
+        List<FragmentDefinition> eligible = net.monacraft.spellforge.catalog.RandomFragmentPool.candidates(catalog,rarity,level);
         return eligible.isEmpty() ? null : eligible.get(java.util.concurrent.ThreadLocalRandom.current().nextInt(eligible.size()));
     }
     private static int rarityOrder(String rarity) {

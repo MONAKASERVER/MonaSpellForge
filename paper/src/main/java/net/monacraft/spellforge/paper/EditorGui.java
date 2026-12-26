@@ -23,6 +23,8 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 final class EditorGui implements Listener {
+    private BedrockMagicUi bedrock;
+    void bedrock(BedrockMagicUi ui){bedrock=ui;}
     private static final int[] GRID = {2,3,4,5,6, 11,12,13,14,15, 20,21,22,23,24, 29,30,31,32,33, 38,39,40,41,42};
     private java.util.function.Consumer<Player> magicOpener = player -> {};
     void magicOpener(java.util.function.Consumer<Player> opener){magicOpener=opener;}
@@ -41,6 +43,7 @@ final class EditorGui implements Listener {
     }
 
     void open(Player player) {
+        if(bedrock!=null&&bedrock.library(player))return;
         for (ItemStack item : player.getInventory().getContents()) fragments.refreshAppearance(item);
         renderLibrary(player, 0);
     }
@@ -98,6 +101,7 @@ final class EditorGui implements Listener {
     }
 
     void openEditor(Player player, Circuit circuit) {
+        if(bedrock!=null&&bedrock.circuit(player,circuit))return;
         Session prior=sessions.get(player.getUniqueId());
         Session session = prior!=null&&prior.circuit.circuitId().equals(circuit.circuitId())&&prior.circuit.revision()==circuit.revision()?prior:new Session(circuit, System.currentTimeMillis());
         sessions.put(player.getUniqueId(), session);
