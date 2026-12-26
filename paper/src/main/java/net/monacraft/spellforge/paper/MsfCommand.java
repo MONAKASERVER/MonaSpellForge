@@ -12,8 +12,9 @@ import org.bukkit.plugin.Plugin;
 import java.util.*;
 
 final class MsfCommand implements CommandExecutor, TabCompleter {
+    private final CustomFragmentService customFragments;
     private final Plugin plugin;private final DefaultFragmentService fragments;private final CircuitService circuits;private final DefaultSpellService spells;private final EditorGui editor;private final ProtocolBridge bridge;private final WebEditorBridge webEditor;private final UpgradeService upgrades;private final NeutralMagicStoneService stones;private final SwordSpellService swords;private final SpellEquipmentService equipment;private final SpellDatabase database;private final ArcRuntimeService arcRuntime;private final ArcCoreService arcCores;
-    MsfCommand(Plugin plugin,DefaultFragmentService fragments,CircuitService circuits,DefaultSpellService spells,EditorGui editor,ProtocolBridge bridge,WebEditorBridge webEditor,UpgradeService upgrades,NeutralMagicStoneService stones,SwordSpellService swords,SpellEquipmentService equipment,SpellDatabase database,ArcRuntimeService arcRuntime,ArcCoreService arcCores){this.plugin=plugin;this.fragments=fragments;this.circuits=circuits;this.spells=spells;this.editor=editor;this.bridge=bridge;this.webEditor=webEditor;this.upgrades=upgrades;this.stones=stones;this.swords=swords;this.equipment=equipment;this.database=database;this.arcRuntime=arcRuntime;this.arcCores=arcCores;}
+    MsfCommand(Plugin plugin,CustomFragmentService customFragments,DefaultFragmentService fragments,CircuitService circuits,DefaultSpellService spells,EditorGui editor,ProtocolBridge bridge,WebEditorBridge webEditor,UpgradeService upgrades,NeutralMagicStoneService stones,SwordSpellService swords,SpellEquipmentService equipment,SpellDatabase database,ArcRuntimeService arcRuntime,ArcCoreService arcCores){this.customFragments=customFragments;this.plugin=plugin;this.fragments=fragments;this.circuits=circuits;this.spells=spells;this.editor=editor;this.bridge=bridge;this.webEditor=webEditor;this.upgrades=upgrades;this.stones=stones;this.swords=swords;this.equipment=equipment;this.database=database;this.arcRuntime=arcRuntime;this.arcCores=arcCores;}
     @Override public boolean onCommand(CommandSender sender,Command command,String label,String[] args){
         if(args.length==0){help(sender);return true;}
         switch(args[0].toLowerCase(Locale.ROOT)){
@@ -22,6 +23,8 @@ final class MsfCommand implements CommandExecutor, TabCompleter {
             case "web"->{if(sender instanceof Player p)webEditor.pair(p);else sender.sendMessage("Player only");}
             case "spell"->spell(sender,args);
             case "arc"->arc(sender,args);
+            case "custom"->{if(sender instanceof Player p)customFragments.command(p,args,circuits);}
+            case "signal"->{if(sender.isOp()&&args.length>=3){Player target=Bukkit.getPlayerExact(args[1]);if(target!=null)spells.signal(target,args[2].toUpperCase(Locale.ROOT));}}
             case "fragment"->fragment(sender,args);
             case "fragmentrandom"->fragmentRandom(sender,args);
             case "stone"->stone(sender,args);

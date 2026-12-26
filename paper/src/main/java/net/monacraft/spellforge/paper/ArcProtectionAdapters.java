@@ -22,13 +22,16 @@ final class ArcProtectionAdapters {
             Class<?> wg = Class.forName("com.sk89q.worldguard.WorldGuard");
             Object instance = wg.getMethod("getInstance").invoke(null);
             Object platform = instance.getClass().getMethod("getPlatform").invoke(instance);
-            Object matcher = platform.getClass().getMethod("getSessionManager").invoke(platform);
+            Object container = platform.getClass().getMethod("getRegionContainer").invoke(platform);
+            Object query = container.getClass().getMethod("createQuery").invoke(container);
             Class<?> adapter = Class.forName("com.sk89q.worldedit.bukkit.BukkitAdapter");
-            Object localPlayer = adapter.getMethod("adapt", Player.class).invoke(null, player);
+            Class<?> wgPlugin = Class.forName("com.sk89q.worldguard.bukkit.WorldGuardPlugin");
+            Object localPlayer = wgPlugin.getMethod("wrapPlayer", Player.class).invoke(wgPlugin.getMethod("inst").invoke(null), player);
             Object localLocation = adapter.getMethod("adapt", Location.class).invoke(null, location);
-            for (Method method : matcher.getClass().getMethods()) {
-                if (!method.getName().equals("testBuild") || method.getParameterCount() != 2) continue;
-                return (boolean) method.invoke(matcher, localPlayer, localLocation);
+            Class<?> stateFlag = Class.forName("com.sk89q.worldguard.protection.flags.StateFlag");
+            for (Method method : query.getClass().getMethods()) {
+                if (!method.getName().equals("testBuild") || method.getParameterCount() != 3 || !method.getParameterTypes()[1].isInstance(localPlayer)) continue;
+                return (boolean) method.invoke(query, localLocation, localPlayer, java.lang.reflect.Array.newInstance(stateFlag, 0));
             }
             return false;
         } catch (ReflectiveOperationException | RuntimeException ignored) {

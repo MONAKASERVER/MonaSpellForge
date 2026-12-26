@@ -19,7 +19,7 @@ final class EditorPalettePayload {
     private static final byte[] PREFIX = "{\"fragments\":[".getBytes(StandardCharsets.UTF_8);
     private static final byte[] SUFFIX = "]}".getBytes(StandardCharsets.UTF_8);
 
-    record Key(String fragmentId, int level) {}
+    record Key(String fragmentId, int level,String identity) {}
 
     record Result(String payload, int included, int total, int groups, int bytes, boolean compacted) {}
 
@@ -31,7 +31,7 @@ final class EditorPalettePayload {
         }
         Map<Key, ArrayDeque<OwnedFragment>> buckets = new LinkedHashMap<>();
         for (OwnedFragment f : all) {
-            buckets.computeIfAbsent(new Key(f.fragmentId(), f.level()), ignored -> new ArrayDeque<>()).add(f);
+            buckets.computeIfAbsent(new Key(f.fragmentId(), f.level(),f.fragmentId().equals("CUSTOM_FRAGMENT")?f.instanceId().toString():""), ignored -> new ArrayDeque<>()).add(f);
         }
 
         List<String> encoded = new ArrayList<>();

@@ -1,0 +1,126 @@
+package net.monacraft.spellforge.catalog;
+
+import java.util.*;
+import net.monacraft.spellforge.model.SpellModel.*;
+
+public final class ExpansionCatalog {
+  public record Entry(Category category, String id, String name, boolean operator) {}
+
+  public static final List<Entry> ALL =
+      List.of(
+          new Entry(Category.ELEMENT, "RIPPLE", "波紋", false),
+          new Entry(Category.ELEMENT, "CORONA", "冠光", false),
+          new Entry(Category.ELEMENT, "SONIC", "音波", false),
+          new Entry(Category.ELEMENT, "BLOOD", "血液", false),
+          new Entry(Category.ELEMENT, "MIST", "毒霧", false),
+          new Entry(Category.ELEMENT, "CRYSTAL", "結晶", false),
+          new Entry(Category.ELEMENT, "CORROSION", "腐食", false),
+          new Entry(Category.ELEMENT, "CURSE", "呪詛", false),
+          new Entry(Category.ELEMENT, "SPIRIT", "霊魂", false),
+          new Entry(Category.ELEMENT, "TIME", "時間", false),
+          new Entry(Category.ELEMENT, "SPATIAL", "空間", false),
+          new Entry(Category.ELEMENT, "MAGNETIC", "磁力", false),
+          new Entry(Category.ELEMENT, "ILLUSION", "幻惑", false),
+          new Entry(Category.ELEMENT, "STEAM", "蒸気", false),
+          new Entry(Category.ELEMENT, "SAND", "砂塵", false),
+          new Entry(Category.ELEMENT, "MELODY", "音律", false),
+          new Entry(Category.ELEMENT, "TESLA", "晶雷", false),
+          new Entry(Category.ELEMENT, "EROSION", "侵蝕", false),
+          new Entry(Category.ELEMENT, "IMAGINARY", "虚数", false),
+          new Entry(Category.ELEMENT, "VITALITY", "生命", false),
+          new Entry(Category.TARGET, "FARTHEST_TARGET", "遠方選定", false),
+          new Entry(Category.TARGET, "LOWEST_HP_TARGET", "瀕死選定", false),
+          new Entry(Category.TARGET, "HIGHEST_HP_TARGET", "強者選定", false),
+          new Entry(Category.TARGET, "BEHIND_TARGET", "背面捕捉", false),
+          new Entry(Category.TARGET, "CONE_TARGET", "前方捕捉", false),
+          new Entry(Category.TARGET, "RAY_TARGET", "線上捕捉", false),
+          new Entry(Category.TARGET, "RING_TARGET", "環状捕捉", false),
+          new Entry(Category.TARGET, "ABOVE_TARGET", "頭上捕捉", false),
+          new Entry(Category.TARGET, "GROUNDED_TARGET", "地上捕捉", false),
+          new Entry(Category.TARGET, "AIRBORNE_TARGET", "空中捕捉", false),
+          new Entry(Category.TARGET, "WOUNDED_ALLY", "負傷者選定", false),
+          new Entry(Category.TARGET, "RANDOM_TARGET", "無作為選定", false),
+          new Entry(Category.TARGET, "THREAT_TARGET", "討伐優先", false),
+          new Entry(Category.TARGET, "MARKED_TARGET", "刻印追跡", false),
+          new Entry(Category.TARGET, "LAST_ATTACKER", "最終交戦", false),
+          new Entry(Category.TARGET, "LAST_HIT_TARGET", "最終命中", false),
+          new Entry(Category.TARGET, "POSITION_TARGET", "座標指定", false),
+          new Entry(Category.TARGET, "PROJECTILE_TARGET", "飛翔体捕捉", false),
+          new Entry(Category.TARGET, "GLOBAL_TARGET", "全域捕捉", true),
+          new Entry(Category.TARGET, "UUID_TARGET", "個体指定", true),
+          new Entry(Category.TARGET, "SPELL_INSTANCE_TARGET", "術式追跡", true),
+          new Entry(Category.TARGET, "MANIFEST_ANCHOR", "具現定点", false),
+          new Entry(Category.TRIGGER, "ON_HIT", "命中反応", false),
+          new Entry(Category.TRIGGER, "ON_COMBO", "連撃反応", false),
+          new Entry(Category.TRIGGER, "ON_CRITICAL", "会心反応", false),
+          new Entry(Category.TRIGGER, "ON_LOW_HP", "低生命反応", false),
+          new Entry(Category.TRIGGER, "ON_LOW_MANA", "魔力反応", false),
+          new Entry(Category.TRIGGER, "ON_BLOCK", "防御反応", false),
+          new Entry(Category.TRIGGER, "ON_DODGE", "回避反応", false),
+          new Entry(Category.TRIGGER, "ON_SHOOT", "弓射反応", false),
+          new Entry(Category.TRIGGER, "ON_CAST_START", "詠唱開始", false),
+          new Entry(Category.TRIGGER, "ON_CAST_COMPLETE", "詠唱完了", false),
+          new Entry(Category.TRIGGER, "ON_CAST_INTERRUPT", "詠唱中断", false),
+          new Entry(Category.TRIGGER, "ON_STATUS_APPLY", "異常反応", false),
+          new Entry(Category.TRIGGER, "ON_STATUS_REMOVE", "異常解除", false),
+          new Entry(Category.TRIGGER, "ON_ENEMY_ENTER", "接近反応", false),
+          new Entry(Category.TRIGGER, "ON_ENEMY_EXIT", "離脱反応", false),
+          new Entry(Category.TRIGGER, "ON_JUMP", "跳躍反応", false),
+          new Entry(Category.TRIGGER, "ON_SPRINT_START", "疾走反応", false),
+          new Entry(Category.TRIGGER, "ON_STATIONARY", "停止反応", false),
+          new Entry(Category.TRIGGER, "ON_EQUIP", "装備反応", false),
+          new Entry(Category.TRIGGER, "ON_BARRIER_BREAK", "防壁破壊", false),
+          new Entry(Category.TRIGGER, "ON_MARK_COMPLETE", "刻印完成", false),
+          new Entry(Category.TRIGGER, "ON_ELEMENT_REACTION", "属性反応", false),
+          new Entry(Category.TRIGGER, "ON_HEAL", "回復反応", false),
+          new Entry(Category.TRIGGER, "ON_TRANSFORM", "変身反応", false),
+          new Entry(Category.TRIGGER, "ON_GLOBAL_EVENT", "全域発動", true),
+          new Entry(Category.TRIGGER, "ON_ADMIN_COMMAND", "管理者起動", true),
+          new Entry(Category.SHAPE, "MATERIALIZE", "物質具現", false),
+          new Entry(Category.SHAPE, "WEAPON_MANIFEST", "武装具現", false),
+          new Entry(Category.SHAPE, "WALL_MANIFEST", "城壁具現", false),
+          new Entry(Category.SHAPE, "PLATFORM", "足場生成", false),
+          new Entry(Category.SHAPE, "PORTAL", "魔導門", false),
+          new Entry(Category.SHAPE, "FLOATING_CRYSTAL", "浮遊結晶", false),
+          new Entry(Category.SHAPE, "TURRET", "魔導砲台", false),
+          new Entry(Category.SHAPE, "SUMMON_FAMILIAR", "使い魔召喚", false),
+          new Entry(Category.SHAPE, "SUMMON_BEAST", "魔獣召喚", false),
+          new Entry(Category.SHAPE, "SUMMON_SPIRIT", "精霊召喚", false),
+          new Entry(Category.SHAPE, "SUMMON_CLONE", "幻影召喚", false),
+          new Entry(Category.SHAPE, "SUMMON_GUARDIAN", "守護者召喚", false),
+          new Entry(Category.SHAPE, "SUMMON_SWARM", "群体召喚", false),
+          new Entry(Category.SHAPE, "SILENCE_DOMAIN", "静寂顕現", false),
+          new Entry(Category.SHAPE, "TIME_DILATION", "時間遅延", false),
+          new Entry(Category.SHAPE, "GRAVITY_INVERSION", "重力反転", false),
+          new Entry(Category.SHAPE, "STASIS", "不動概念", false),
+          new Entry(Category.SHAPE, "BOUNDARY", "境界顕現", false),
+          new Entry(Category.SHAPE, "DECAY_DOMAIN", "衰亡顕現", false),
+          new Entry(Category.SHAPE, "RENEWAL_DOMAIN", "再生顕現", false),
+          new Entry(Category.SHAPE, "EQUILIBRIUM", "均衡顕現", false),
+          new Entry(Category.SHAPE, "RESTRICTED_ZONE", "禁域顕現", false),
+          new Entry(Category.LOGIC, "ADMIN_INTERRUPT", "任意割込", true),
+          new Entry(Category.LOGIC, "DISASSEMBLE", "構造分解", false),
+          new Entry(Category.LOGIC, "SUMMON_COMMAND", "召喚指令", false),
+          new Entry(Category.LOGIC, "DESUMMON", "召喚還元", false),
+          new Entry(Category.LOGIC, "INVERSION", "反転概念", false),
+          new Entry(Category.LOGIC, "CAUSAL_DELAY", "因果遅延", false),
+          new Entry(Category.LOGIC, "SATURATION", "飽和概念", false),
+          new Entry(Category.LOGIC, "SUMMON_BEHAVIOR", "召喚行動", false),
+          new Entry(Category.LOGIC, "SUMMON_CAST", "召喚詠唱", false),
+          new Entry(Category.LOGIC, "SUMMON_LINK", "召喚連携", false),
+          new Entry(Category.LOGIC, "SUMMON_ON_END", "召喚終端", false),
+          new Entry(Category.LOGIC, "CUSTOM_FRAGMENT", "欠片創造", false),
+          new Entry(Category.LOGIC, "SPELL_APPRAISAL", "術式鑑定", true));
+
+  public static Set<String> ids(Category category) {
+    var result = new LinkedHashSet<String>();
+    for (var e : ALL) if (e.category() == category) result.add(e.id());
+    return Collections.unmodifiableSet(result);
+  }
+
+  public static boolean operatorOnly(String id) {
+    return ALL.stream().anyMatch(e -> e.id().equals(id) && e.operator());
+  }
+
+  private ExpansionCatalog() {}
+}

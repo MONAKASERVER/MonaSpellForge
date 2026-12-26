@@ -6,7 +6,7 @@ import net.monacraft.spellforge.model.SpellModel.*;
 import java.util.*;
 
 public final class FragmentCatalog {
-    public static final int EXPECTED_FRAGMENT_COUNT = 107;
+    public static final int EXPECTED_FRAGMENT_COUNT = 107 + ExpansionCatalog.ALL.size();
 
     public static final List<String> TRIGGERS = List.of(
             "RIGHT_CLICK", "SNEAK", "DAMAGE_TAKEN", "LAND", "PROJECTILE_HIT", "KILL_CONFIRM",
@@ -103,7 +103,8 @@ public final class FragmentCatalog {
                     "WARP", "EDGE_TRIGGER", "CLAMP", "SIGNAL_LATCH" -> 5;
             default -> 3;
         })));
-        return new FragmentCatalog(all, 7);
+        ExpansionCatalog.ALL.forEach(e -> all.add(definition(e.id(), e.category(), 5)));
+        return new FragmentCatalog(all, 8);
     }
 
     private static FragmentDefinition definition(String id, Category category, int maxLevel) {
@@ -125,7 +126,7 @@ public final class FragmentCatalog {
             } else if (id.equals("TRUE_DAMAGE")) {
                 levels.put(level, new LevelParameters(50 + level * level * 10.0, 0, 0,
                         80.0 + level * 55.0, 72 + level * 30));
-            } else if (id.equals("HEAL")) {
+            } else if ((id.equals("HEAL") || id.equals("VITALITY"))) {
                 // Balance invariant: every 5 HP of base healing costs at least 200 MP.
                 levels.put(level, new LevelParameters(5.0 * level, 12 + level * 6,
                         2 + level * 1.5, 200.0 * level, baseRuntime + level - 1));
@@ -133,7 +134,7 @@ public final class FragmentCatalog {
                     2 + level * 1.5, baseMana * (1 + (level - 1) * 0.35), baseRuntime + level - 1));
         }
         String rarity = switch (maxLevel) { case 5 -> "EPIC"; case 4 -> "RARE"; default -> "UNCOMMON"; };
-        return new FragmentDefinition(id, category, maxLevel, ports, levels, rarity, materialFor(category), "");
+        return new FragmentDefinition(id, category, maxLevel, ports, levels, rarity, materialFor(category), ExpansionCatalog.operatorOnly(id) ? "monaspellforge.operator" : "");
     }
 
     private static FragmentDefinition xmonaTier2Definition(String id, Category category) {
@@ -198,7 +199,7 @@ public final class FragmentCatalog {
         boolean isLink = id.equals("ARMAMENT_SHIFT") || id.equals("CORE_LINK")
                 || id.equals("DEFENSE_CONVERSION") || id.equals("CORE_OVERDRIVE");
         return new FragmentDefinition(id, category, 5, ports, levels,
-                isLink ? "LEGENDARY" : "EPIC", materialFor(category), "");
+                isLink ? "LEGENDARY" : "EPIC", materialFor(category), ExpansionCatalog.operatorOnly(id) ? "monaspellforge.operator" : "");
     }
 
     private static FragmentDefinition arcSysCoreDefinition() {
@@ -240,11 +241,13 @@ public final class FragmentCatalog {
         return switch (category) {
             case TRIGGER -> List.of(execOut);
             case ELEMENT -> List.of(execIn, execOut, new PortDefinition("element", PortType.ELEMENT, Direction.OUTPUT, Multiplicity.MANY));
-            case SHAPE -> List.of(execIn, execOut, new PortDefinition("element", PortType.ELEMENT, Direction.INPUT, Multiplicity.ONE),
+            case SHAPE -> List.of(execIn, execOut, new PortDefinition("element", PortType.ELEMENT, Direction.INPUT, ExpansionCatalog.ids(Category.SHAPE).contains(id) ? Multiplicity.ZERO : Multiplicity.ONE),
                     new PortDefinition("entity", PortType.ENTITY, Direction.INPUT, Multiplicity.ZERO),
                     new PortDefinition("location", PortType.LOCATION, Direction.INPUT, Multiplicity.ZERO),
-                    new PortDefinition("projectile", PortType.PROJECTILE, Direction.OUTPUT, Multiplicity.MANY));
-            case TARGET -> List.of(new PortDefinition("entity", PortType.ENTITY, Direction.OUTPUT, Multiplicity.MANY),
+                    new PortDefinition("projectile", PortType.PROJECTILE, Direction.OUTPUT, Multiplicity.MANY),
+                    new PortDefinition("entity_out", PortType.ENTITY, Direction.OUTPUT, Multiplicity.MANY),new PortDefinition("location_out",PortType.LOCATION,Direction.OUTPUT,Multiplicity.MANY));
+            case TARGET -> List.of(new PortDefinition("exec_in", PortType.EXEC, Direction.INPUT, Multiplicity.ZERO), execOut,
+                    new PortDefinition("entity_in", PortType.ENTITY, Direction.INPUT, Multiplicity.ZERO), new PortDefinition("location_in", PortType.LOCATION, Direction.INPUT, Multiplicity.ZERO), new PortDefinition("entity", PortType.ENTITY, Direction.OUTPUT, Multiplicity.MANY),
                     new PortDefinition("location", PortType.LOCATION, Direction.OUTPUT, Multiplicity.MANY));
             case MODIFIER -> List.of(execIn, execOut, new PortDefinition("number_in", PortType.NUMBER, Direction.INPUT, Multiplicity.ZERO),
                     new PortDefinition("number_out", PortType.NUMBER, Direction.OUTPUT, Multiplicity.MANY));
@@ -253,6 +256,8 @@ public final class FragmentCatalog {
     }
 
     private static List<PortDefinition> logicPorts(String id, PortDefinition execIn, PortDefinition execOut) {
+        if(id.startsWith("SUMMON_")||Set.of("DESUMMON","DISASSEMBLE").contains(id))return List.of(execIn,execOut,new PortDefinition("entity_in",PortType.ENTITY,Direction.INPUT,Multiplicity.ZERO),new PortDefinition("location_in",PortType.LOCATION,Direction.INPUT,Multiplicity.ZERO),new PortDefinition("entity_out",PortType.ENTITY,Direction.OUTPUT,Multiplicity.MANY));
+        if(id.equals("PERIODIC_SIGNAL"))return List.of(new PortDefinition("exec_in",PortType.EXEC,Direction.INPUT,Multiplicity.ZERO),execOut);
         return switch (id) {
             case "MOB_SENSOR" -> List.of(execIn, execOut,
                     new PortDefinition("detected", PortType.BOOLEAN, Direction.OUTPUT, Multiplicity.MANY),

@@ -23,8 +23,8 @@ $env:JAVA_HOME='C:\path\to\jdk-25'
 
 成果物:
 
-- `paper/build/libs/MonaSpellForge-Paper-2.0.0-alpha.25.jar`
-- `fabric/build/libs/MonaSpellForge-Fabric-26.1.2-2.0.0-alpha.25.jar`
+- `paper/build/libs/MonaSpellForge-Paper-2.0.0-alpha.26.jar`
+- `fabric/build/libs/MonaSpellForge-Fabric-26.1.2-2.0.0-alpha.26.jar`
 
 Paper JARをサーバーの`plugins`へ、Fabric JARを各Javaクライアントの`mods`へ配置します。ModがないJava版・統合版は54スロットのサーバーGUIを利用できます。
 
@@ -32,7 +32,7 @@ Paper JARをサーバーの`plugins`へ、Fabric JARを各Javaクライアント
 
 [GitHub Releases](https://github.com/MONAKASERVER/MonaSpellForge/releases)から、利用中のMinecraftバージョンに対応する`MonaSpellForge-Fabric-*.jar`をダウンロードし、クライアントの`mods`フォルダへ配置してください。
 
-Fabric alpha.25の動作対象はMinecraft 26.1.2、Fabric Loader 0.19.4以降、Java 25です。Paper alpha.22と通信互換です。クライアントの旧Modを入れ替えてください。[リング・命名・移動の操作](docs/workspace-and-vr-ja.md)も参照してください。
+Fabric alpha.26の動作対象はMinecraft 26.1.2、Fabric Loader 0.19.4以降、Java 25です。既存機能の通信はPaper alpha.22とも互換ですが、新欠片にはPaper alpha.26が必要です。クライアントの旧Modを入れ替えてください。[リング・命名・移動の操作](docs/workspace-and-vr-ja.md)も参照してください。
 
 Java版・統合版共通のWebエディターは、ゲーム内で `/msf web` を実行して発行される6桁コードで連携します。コードは10分間・1回限り有効で、保存処理はPaper側でも所有権、所持ノード、Revision、回路上限を再検証します。
 
@@ -74,3 +74,8 @@ Java版・統合版共通のWebエディターは、ゲーム内で `/msf web` �
 保存済み魔術は `/msf open` の一覧から有効・無効を切り替えられます。Fabric版は専用ボタン、Modなし版はShift＋左クリックで操作します。有効にできる魔術は同時に1件です。
 
 ガチャ機能は含みません。外部プラグインは Bukkit Services API の `FragmentService` を使って欠片を正規発行してください。
+
+
+## alpha.26の魔術拡張
+
+属性20種、対象フィルター、発動条件、具現化・召喚・領域、創造欠片を追加しました。試験版の操作・制約・更新方法は[拡張ガイド](docs/expansion-alpha26-ja.md)を確認してください。新機能を使うにはPaper版もalpha.26へ更新してください。本番への反映と再起動は別途必要です。

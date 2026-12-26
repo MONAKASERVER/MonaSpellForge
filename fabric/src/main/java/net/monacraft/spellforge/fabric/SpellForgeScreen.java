@@ -104,6 +104,9 @@ public final class SpellForgeScreen extends Screen {
     private Component status = Component.literal("所持欠片を読み込んでいます…");
     private int statusColor = STATUS_WARNING;
     private EditBox searchBox;
+    private final Map<String,String> customNames=new HashMap<>();
+    private String fragmentName(String id,UUID instance){return customNames.getOrDefault(instance.toString(),FragmentPresentation.get(id).plainName());}
+    private PaletteKey paletteKey(OwnedFragment f){return new PaletteKey(f.fragmentId(),f.level(),f.fragmentId().equals("CUSTOM_FRAGMENT")?f.instanceId():null);}
     private EditBox nameBox;
     private boolean syncingNameBox;
     private String searchQuery = "";
@@ -315,6 +318,8 @@ public final class SpellForgeScreen extends Screen {
     private void acceptPalette(String payload) {
         try {
             JsonObject root = JsonParser.parseString(payload).getAsJsonObject();
+            if(root.has("appendNames")&&root.get("appendNames").getAsBoolean()){if(root.has("customNames"))for(var e:root.getAsJsonObject("customNames").entrySet())customNames.put(e.getKey(),e.getValue().getAsString());return;}
+            customNames.clear();if(root.has("customNames"))for(var e:root.getAsJsonObject("customNames").entrySet())customNames.put(e.getKey(),e.getValue().getAsString());
             operatorMode = root.has("operatorMode") && root.get("operatorMode").getAsBoolean();
             EditorPalette data = MonaSpellForgeClient.fromJson(payload, EditorPalette.class);
             palette = data.fragments().stream()
@@ -443,11 +448,11 @@ public final class SpellForgeScreen extends Screen {
             Set<UUID> added = new HashSet<>();
             for (CircuitNode node : circuit.nodes()) {
                 OwnedFragment fragment = new OwnedFragment(node.fragmentInstanceId(), node.fragmentId(), node.level());
-                available.computeIfAbsent(new PaletteKey(fragment.fragmentId(), fragment.level()), ignored -> new ArrayDeque<>()).add(fragment);
+                available.computeIfAbsent(paletteKey(fragment), ignored -> new ArrayDeque<>()).add(fragment);
                 added.add(fragment.instanceId());
             }
             for (OwnedFragment fragment : palette) if (added.add(fragment.instanceId())) {
-                available.computeIfAbsent(new PaletteKey(fragment.fragmentId(), fragment.level()), ignored -> new ArrayDeque<>()).add(fragment);
+                available.computeIfAbsent(paletteKey(fragment), ignored -> new ArrayDeque<>()).add(fragment);
             }
 
             Map<String, UUID> nodeIds = new HashMap<>();
@@ -703,7 +708,7 @@ public final class SpellForgeScreen extends Screen {
             graphics.fill(area.x + 6, rowY, area.x + 9, rowY + 32, accent);
             FragmentPresentation.Entry presentation = FragmentPresentation.get(fragment.fragmentId());
             String amount = "×" + group.fragments().size();
-            textAt(graphics, fit(presentation.plainName(), area.width - 42 - font.width(amount)), area.x + 14, rowY + 6,
+            textAt(graphics, fit(fragmentName(fragment.fragmentId(),fragment.instanceId()), area.width - 42 - font.width(amount)), area.x + 14, rowY + 6,
                     placed ? 0xFF808993 : TEXT_PRIMARY, false);
             textAt(graphics, Component.literal(amount), area.right() - 12 - font.width(amount), rowY + 6,
                     placed ? 0xFF808993 : TEXT_PRIMARY, false);
@@ -790,7 +795,7 @@ public final class SpellForgeScreen extends Screen {
         graphics.fill(0, 0, NODE_WIDTH, NODE_HEIGHT, hovered ? 0xFFF2F2F2 : 0xFF66717E);
         graphics.fill(2, 2, NODE_WIDTH - 2, NODE_HEIGHT - 2, 0xFF283240);
         graphics.fill(2, 2, NODE_WIDTH - 2, 23, accent);
-        textAt(graphics, fit(presentation.plainName(), NODE_WIDTH - 14), 7, 8, TEXT_PRIMARY, true);
+        textAt(graphics, fit(fragmentName(node.fragmentId(),node.fragmentInstanceId()), NODE_WIDTH - 14), 7, 8, TEXT_PRIMARY, true);
         textAt(graphics, Component.literal(FragmentPresentation.categoryName(definition.category())),
                 8, 31, 0xFFD7DFE8, false);
         LevelParameters parameters = definition.levels().get(node.level());
@@ -917,7 +922,7 @@ public final class SpellForgeScreen extends Screen {
         List<String> labels = menu.nodeId == null ? List.of("ノードを追加")
                 : contextNode != null && contextNode.fragmentId().equals("ARCSYS_CORE")
                 ? List.of("Mod内でコード編集", "VS Codeで編集", "ArcSys制御パネル", "ノードを複製", "ノードをしまう", "ノードを追加")
-                : List.of("ノードを複製", "ノードをしまう", "ノードを追加");
+                : List.of("欠片の設定", "ノードを複製", "ノードをしまう", "ノードを追加");
         int menuWidth = 156;
         int menuHeight = labels.size() * 22 + 6;
         int x = Math.min(menu.x, width - menuWidth - 4);
@@ -1232,7 +1237,7 @@ public final class SpellForgeScreen extends Screen {
         List<ContextAction> actions = menu.nodeId == null ? List.of(ContextAction.SEARCH)
                 : contextNode != null && contextNode.fragmentId().equals("ARCSYS_CORE")
                 ? List.of(ContextAction.EDIT_CORE_IN_MOD, ContextAction.EDIT_CORE_VSCODE, ContextAction.CONFIGURE_CORE, ContextAction.DUPLICATE, ContextAction.STOW, ContextAction.SEARCH)
-                : List.of(ContextAction.DUPLICATE, ContextAction.STOW, ContextAction.SEARCH);
+                : List.of(ContextAction.SETTINGS, ContextAction.DUPLICATE, ContextAction.STOW, ContextAction.SEARCH);
         int width = 156;
         int x = Math.min(menu.x, this.width - width - 4);
         int height = actions.size() * 22 + 6;
@@ -1247,6 +1252,7 @@ public final class SpellForgeScreen extends Screen {
                 windows.show(Panel.PALETTE); if (windows.window(Panel.PALETTE).collapsed) windows.collapse(Panel.PALETTE); rebuildWidgets();
                 if (searchBox != null) { searchBox.setFocused(true); setFocused(searchBox); VivecraftCompat.focusTextInput(); }
             }
+            case SETTINGS -> {CircuitNode selected=node(menu.nodeId);if(selected!=null)minecraft.setScreen(new NodeParametersScreen(this,selected,parameters->{saveHistory();circuit=circuit.withContent(circuit.nodes().stream().map(n->n.nodeId().equals(selected.nodeId())?new CircuitNode(n.nodeId(),n.slotIndex(),n.fragmentInstanceId(),n.fragmentId(),n.level(),parameters,n.uiX(),n.uiY()):n).toList(),circuit.edges());refreshValidation();}));}
             case STOW -> stowNode(menu.nodeId);
             case DUPLICATE -> duplicateNode(menu.nodeId);
             case CONFIGURE_CORE -> openCoreConfiguration(menu.nodeId);
@@ -1489,11 +1495,11 @@ public final class SpellForgeScreen extends Screen {
             FragmentDefinition definition = definition(fragment.fragmentId());
             if (categoryFilter != null && definition.category() != categoryFilter) return false;
             if (query.isEmpty()) return true;
-            String search = FragmentPresentation.get(fragment.fragmentId()).searchText(definition.category())
+            String search = fragmentName(fragment.fragmentId(),fragment.instanceId()).toLowerCase(Locale.ROOT)+" "+FragmentPresentation.get(fragment.fragmentId()).searchText(definition.category())
                     + " " + definition.rarity().toLowerCase(Locale.ROOT) + " lv" + fragment.level();
             for (String token : query.split("\\s+")) if (!search.contains(token)) return false;
             return true;
-        }).forEach(fragment -> groups.computeIfAbsent(new PaletteKey(fragment.fragmentId(), fragment.level()), ignored -> new ArrayList<>())
+        }).forEach(fragment -> groups.computeIfAbsent(paletteKey(fragment), ignored -> new ArrayList<>())
                 .add(fragment));
         return groups.entrySet().stream().map(entry -> new PaletteGroup(entry.getKey(), List.copyOf(entry.getValue()))).toList();
     }
@@ -1741,7 +1747,7 @@ public final class SpellForgeScreen extends Screen {
     @Override
     public boolean isPauseScreen() { return false; }
 
-    private enum ContextAction { EDIT_CORE_IN_MOD, EDIT_CORE_VSCODE, CONFIGURE_CORE, DUPLICATE, STOW, SEARCH }
+    private enum ContextAction { SETTINGS, EDIT_CORE_IN_MOD, EDIT_CORE_VSCODE, CONFIGURE_CORE, DUPLICATE, STOW, SEARCH }
     private enum CategoryTab {
         ALL("全部", null), TRIGGER("発動", Category.TRIGGER), ELEMENT("属性", Category.ELEMENT),
         SHAPE("形状", Category.SHAPE), TARGET("対象", Category.TARGET), MODIFIER("補助", Category.MODIFIER),
@@ -1751,7 +1757,7 @@ public final class SpellForgeScreen extends Screen {
         final Category category;
         CategoryTab(String label, Category category) { this.label = label; this.category = category; }
     }
-    private record PaletteKey(String fragmentId, int level) { }
+    private record PaletteKey(String fragmentId, int level, UUID identity) { PaletteKey(String id,int level){this(id,level,null);} }
     private record PaletteGroup(PaletteKey key, List<OwnedFragment> fragments) {
         OwnedFragment representative() { return fragments.getFirst(); }
         int placedCount(Set<UUID> used) {

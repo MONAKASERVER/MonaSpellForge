@@ -1,0 +1,5 @@
+name: MonaSpellForgeSmoke
+version: 1.0.0
+main: net.monacraft.spellforge.smoke.SmokePlugin
+api-version: '26.1.2'
+depend: [MonaSpellForge]

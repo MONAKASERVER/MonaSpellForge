@@ -95,7 +95,15 @@ final class ClientFixesPreview {
                     check(input.keyPresses.forward() && input.keyPresses.left() && input.keyPresses.jump(), "workbench also forwards movement while windows are open"); MovementWhileEditing.previewKeys(null);
                 }
                 if (ticks == 225) shot(client, "workbench-name-button.png");
-                if (ticks == 240) { MonaSpellForgeClient.previewTransport(null); client.stop(); }
+                if (ticks == 240) {
+                    if(!Boolean.getBoolean("monaspellforge.previewParameters")){MonaSpellForgeClient.previewTransport(null);client.stop();return;}
+                    var n=new CircuitNode(UUID.randomUUID(),0,UUID.randomUUID(),"MAGNETIC",1,Map.of("pole","N"),0,0);
+                    client.setScreen(new NodeParametersScreen(client.screen,n,values->check("S".equals(values.get("pole")),"magnetic polarity settings applied")));
+                }
+                if(ticks==250){for(var child:client.screen.children())if(child instanceof net.minecraft.client.gui.components.EditBox field)field.setValue("S");}
+                if(ticks==270)shot(client,"magnetic-parameters-alpha26.png");
+                if(ticks==285){for(var child:List.copyOf(client.screen.children()))if(child instanceof net.minecraft.client.gui.components.Button button&&button.getMessage().getString().equals("適用")){client.screen.mouseClicked(new MouseButtonEvent(button.getX()+4,button.getY()+4,new MouseButtonInfo(0,0)),false);break;}check(client.screen instanceof SpellForgeScreen,"settings return to workbench");}
+                if(ticks==300){MonaSpellForgeClient.previewTransport(null);client.stop();}
             }
         }::accept);
     }

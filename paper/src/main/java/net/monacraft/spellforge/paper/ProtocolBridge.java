@@ -101,7 +101,7 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
             SpellForgeProtocol.Frame frame = SpellForgeProtocol.decode(bytes);
             if (frame.type() == SpellForgeProtocol.Type.HELLO) {
                 String hello = frame.payload() == null ? "" : frame.payload();
-                clientFragmentCatalog.put(player.getUniqueId(), hello.contains("fragments=107") ? 107
+                clientFragmentCatalog.put(player.getUniqueId(), hello.contains("fragments=210") ? 210 : hello.contains("fragments=107") ? 107
                         : hello.contains("fragments=95") ? 95 : 73);
                 String helloToken = UUID.randomUUID().toString();
                 sessions.put(player.getUniqueId(), helloToken);
@@ -246,6 +246,7 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
     }
 
     private void openCircuit(Player player, String token, Circuit circuit) {
+        if(clientFragmentCatalog.getOrDefault(player.getUniqueId(),73)<210&&circuit.nodes().stream().anyMatch(n->net.monacraft.spellforge.catalog.ExpansionCatalog.ALL.stream().anyMatch(e->e.id().equals(n.fragmentId())))){player.sendMessage("§eこの回路を編集するにはFabric Mod alpha.26以降へ更新してください。/msf gui も利用できます。");return;}
         send(player, new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.OPEN_EDITOR, UUID.randomUUID(), token,
                 circuit.circuitId(), circuit.revision(), gson.toJson(circuit)));
         sendEditorData(player, token, circuit);
@@ -263,11 +264,13 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
     }
 
     private void sendEditorData(Player player, String token, Circuit circuit) {
-        List<OwnedFragment> all = player.isOp() ? operatorFragments() : ownedFragments(player);
+        List<OwnedFragment> all = new ArrayList<>(player.isOp() ? operatorFragments() : ownedFragments(player));
+        if(player.isOp())all.addAll(ownedFragments(player).stream().filter(f->f.fragmentId().equals("CUSTOM_FRAGMENT")).toList());
         int supportedCatalog = clientFragmentCatalog.getOrDefault(player.getUniqueId(), 73);
         List<OwnedFragment> visible = new ArrayList<>(all.size());
         int hiddenExtended = 0;
         for (OwnedFragment f : all) {
+            if (supportedCatalog < 210 && net.monacraft.spellforge.catalog.ExpansionCatalog.ALL.stream().anyMatch(e->e.id().equals(f.fragmentId()))) { hiddenExtended++; continue; }
             boolean unsupportedTier = supportedCatalog < 95 && EXTENDED_95_FRAGMENT_IDS.contains(f.fragmentId());
             boolean unsupportedNew = supportedCatalog < 107 && ADDED_107_FRAGMENT_IDS.contains(f.fragmentId());
             if (unsupportedTier || unsupportedNew) hiddenExtended++;
@@ -275,8 +278,11 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
         }
         if (hiddenExtended > 0) {
             player.sendMessage("§e[MonaSpellForge] §f追加欠片 " + hiddenExtended
-                    + "種を表示するにはクライアントModをalpha.16へ更新してください。§b/msf gui §f(サーバーGUI) からは通常欠片を登録して配置できます。");
+                    + "種を表示するにはクライアントModをalpha.26へ更新してください。§b/msf gui §f(サーバーGUI) からは通常欠片を登録して配置できます。");
         }
+        Set<UUID> customIds=new HashSet<>();for(OwnedFragment f:visible)if(f.fragmentId().equals("CUSTOM_FRAGMENT"))customIds.add(f.instanceId());for(var n:circuit.nodes())if(n.fragmentId().equals("CUSTOM_FRAGMENT"))customIds.add(n.fragmentInstanceId());
+        var names=plugin instanceof MonaSpellForgePlugin mona?mona.customNames(player,customIds):Map.<String,String>of();
+        String namesJson=gson.toJson(names);
         EditorPalettePayload.Result result = EditorPalettePayload.fit(visible, gson, 23_000);
         if (result.compacted()) {
             plugin.getLogger().info("Compacted editor palette for " + player.getName()
@@ -284,18 +290,20 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
                     + result.groups() + " type/level groups, " + result.bytes() + " bytes");
         }
         send(player, new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.EDITOR_DATA, UUID.randomUUID(), token,
-                circuit.circuitId(), circuit.revision(), operatorPayload(result.payload(), player.isOp())));
+                circuit.circuitId(), circuit.revision(), operatorPayload(result.payload(), player.isOp(),Map.of())));
+        if(!names.isEmpty()){com.google.gson.JsonObject metadata=new com.google.gson.JsonObject();metadata.addProperty("appendNames",true);metadata.add("customNames",gson.toJsonTree(names));send(player,new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.EDITOR_DATA,UUID.randomUUID(),token,circuit.circuitId(),circuit.revision(),gson.toJson(metadata)));}
     }
 
-    private String operatorPayload(String payload, boolean operator) {
-        if (!operator) return payload;
+    private String operatorPayload(String payload, boolean operator,Map<String,String> names) {
         com.google.gson.JsonObject data = gson.fromJson(payload, com.google.gson.JsonObject.class);
-        data.addProperty("operatorMode", true);
+        data.addProperty("operatorMode", operator);
+        data.add("customNames",gson.toJsonTree(names));
         return gson.toJson(data);
     }
 
     private List<OwnedFragment> operatorFragments() {
         return FragmentCatalog.defaults().all().stream()
+                .filter(definition -> !definition.id().equals("CUSTOM_FRAGMENT"))
                 .map(definition -> new OwnedFragment(UUID.nameUUIDFromBytes((definition.id() + ":op")
                         .getBytes(java.nio.charset.StandardCharsets.UTF_8)), definition.id(), definition.maxLevel()))
                 .toList();

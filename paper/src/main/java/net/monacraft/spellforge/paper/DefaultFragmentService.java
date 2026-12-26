@@ -92,6 +92,7 @@ final class DefaultFragmentService implements FragmentService {
     FragmentDefinition randomDefinition(String rarity, int level) {
         if (rarity == null || level < 1 || level > 5) return null;
         List<FragmentDefinition> eligible = catalog.all().stream()
+                .filter(definition -> !definition.id().equals("CUSTOM_FRAGMENT")&&!net.monacraft.spellforge.catalog.ExpansionCatalog.operatorOnly(definition.id()))
                 .filter(definition -> definition.rarity().equalsIgnoreCase(rarity.trim()))
                 .filter(definition -> level <= definition.maxLevel())
                 .sorted(Comparator.comparing(FragmentDefinition::id)).toList();
@@ -115,6 +116,7 @@ final class DefaultFragmentService implements FragmentService {
         ValidationResult result = validateItem(item, null);
         if (!result.valid()) return;
         FragmentInstance instance = result.instance();
+        if(instance.fragmentId().equals("CUSTOM_FRAGMENT"))return;
         FragmentDefinition definition = catalog.get(instance.fragmentId());
         ItemMeta meta = item.getItemMeta();
         applyAppearance(meta, definition, instance.level(), instance.instanceId());

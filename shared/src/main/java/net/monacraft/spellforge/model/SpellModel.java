@@ -133,9 +133,10 @@ public final class SpellModel {
     public record ValidationIssue(Severity severity, String code, String nodeOrEdgeId, String message, String suggestion) {}
 
     public record CompiledSpell(UUID circuitId, long revision, List<CircuitNode> executionOrder,
-                                Map<UUID, FragmentDefinition> resolvedDefinitions, double manaCost, int runtimeCost) {
+                                Map<UUID, FragmentDefinition> resolvedDefinitions, double manaCost, int runtimeCost, List<CircuitEdge> edges) {
+        public CompiledSpell(UUID circuitId,long revision,List<CircuitNode> executionOrder,Map<UUID,FragmentDefinition> resolvedDefinitions,double manaCost,int runtimeCost){this(circuitId,revision,executionOrder,resolvedDefinitions,manaCost,runtimeCost,List.of());}
         public CompiledSpell {
-            executionOrder = List.copyOf(executionOrder); resolvedDefinitions = Map.copyOf(resolvedDefinitions);
+            edges=edges==null?List.of():List.copyOf(edges); executionOrder = List.copyOf(executionOrder); resolvedDefinitions = Map.copyOf(resolvedDefinitions);
         }
     }
 

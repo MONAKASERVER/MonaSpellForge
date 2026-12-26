@@ -9,6 +9,8 @@ runtime:
   max-nodes: 25
   max-edges: 64
   max-runtime-cost: 512
+  # Normal attribute and TRUE_DAMAGE caps are unified. Reject NaN/infinite damage.
+  maximum-damage: 1000000.0
   max-range: 64.0
   max-duration-seconds: 30
   max-projectiles-per-player: 32
@@ -83,3 +85,7 @@ integrations:
   mythicmobs: true
   floodgate: true
   worldguard: true
+
+expansion:
+  maximum-per-player: 8
+  maximum-global: 32

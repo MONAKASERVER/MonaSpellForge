@@ -1,6 +1,7 @@
 package net.monacraft.spellforge.compiler;
 
 import net.monacraft.spellforge.catalog.FragmentCatalog;
+import net.monacraft.spellforge.catalog.ExpansionCatalog;
 import net.monacraft.spellforge.model.SpellModel.*;
 
 import java.util.*;
@@ -12,7 +13,9 @@ public final class CircuitCompiler {
 
     private final FragmentCatalog catalog;
 
-    public CircuitCompiler(FragmentCatalog catalog) { this.catalog = Objects.requireNonNull(catalog); }
+    private final java.util.function.Function<Circuit,Circuit> expand;
+    public CircuitCompiler(FragmentCatalog catalog) { this(catalog,null); }
+    public CircuitCompiler(FragmentCatalog catalog,java.util.function.Function<Circuit,Circuit> expand) { this.catalog=Objects.requireNonNull(catalog); this.expand=expand; }
 
     public CompilationResult compile(Circuit circuit) {
         return compile(circuit, false);
@@ -26,6 +29,11 @@ public final class CircuitCompiler {
         if (circuit.nodes().size() > nodeLimit) error(issues, "NODE_LIMIT", null, "ノード数が上限" + nodeLimit + "を超えています", "不要なノードを削除してください");
         if (circuit.edges().size() > edgeLimit) error(issues, "EDGE_LIMIT", null, "配線数が上限" + edgeLimit + "を超えています", "不要な配線を削除してください");
 
+        if(circuit.nodes().stream().anyMatch(n->n.fragmentId().equals("CUSTOM_FRAGMENT"))) {
+            if(expand==null) {error(issues,"CUSTOM_SERVER_VALIDATION",null,"創造欠片はサーバーで内部回路を検証してください","サーバー検証を実行してください");return new CompilationResult(null,issues);}
+            try { circuit=expand.apply(circuit);nodeLimit=2048;edgeLimit=8192; }
+            catch(RuntimeException failure){error(issues,"CUSTOM_INVALID",null,Objects.toString(failure.getMessage(),"創造欠片を展開できません"),"使用権と内部回路を確認してください");return new CompilationResult(null,issues);}
+        }
         Map<UUID, CircuitNode> nodes = new LinkedHashMap<>();
         Set<Integer> slots = new HashSet<>();
         Map<UUID, FragmentDefinition> resolved = new LinkedHashMap<>();
@@ -33,6 +41,8 @@ public final class CircuitCompiler {
             if (nodes.putIfAbsent(node.nodeId(), node) != null) error(issues, "DUPLICATE_NODE", node.nodeId().toString(), "ノードIDが重複しています", "ノードを配置し直してください");
             if (node.slotIndex() < 0 || node.slotIndex() >= nodeLimit) error(issues, "INVALID_SLOT", node.nodeId().toString(), "スロット番号が範囲外です", "有効なスロットへ移動してください");
             if (!slots.add(node.slotIndex())) error(issues, "OCCUPIED_SLOT", node.nodeId().toString(), "同じスロットに複数ノードがあります", "空きスロットへ移動してください");
+            if (!operator && (ExpansionCatalog.operatorOnly(node.fragmentId())||Boolean.parseBoolean(node.parameters().get("requires_operator")))) error(issues,"OP_ONLY",node.nodeId().toString(),"OP専用の欠片です","通常の欠片へ変更してください");
+            String invalidParameters=net.monacraft.spellforge.catalog.ExpansionParameters.validate(node);if(invalidParameters!=null)error(issues,"PARAMETERS",node.nodeId().toString(),invalidParameters,"欠片の設定を確認してください");
             FragmentDefinition definition = catalog.get(node.fragmentId());
             if (definition == null) error(issues, "UNKNOWN_FRAGMENT", node.nodeId().toString(), "欠片IDが存在しません: " + node.fragmentId(), "現在の欠片一覧から選び直してください");
             else {
@@ -66,6 +76,7 @@ public final class CircuitCompiler {
 
         long triggers = resolved.values().stream().filter(d -> d.category() == Category.TRIGGER).count();
         long shapes = resolved.values().stream().filter(d -> d.category() == Category.SHAPE).count();
+        if(triggers==0&&circuit.nodes().stream().anyMatch(n->n.fragmentId().equals("PERIODIC_SIGNAL")))triggers=1;
         if (triggers == 0) error(issues, "NO_TRIGGER", null, "発動条件がありません", "TRIGGER欠片を配置してください");
         if (triggers > 1) error(issues, "MULTIPLE_TRIGGERS", null, "1回路に配置できる発動条件は1つです", "TRIGGER欠片を1つだけ残してください");
         if (shapes == 0) error(issues, "NO_SHAPE", null, "魔術形状がありません", "SHAPE欠片を配置してください");
@@ -94,7 +105,7 @@ public final class CircuitCompiler {
         }
 
         double mana = 0;
-        long runtime = 0;
+        long runtime = 0;long repetitions=1;
         for (CircuitNode node : circuit.nodes()) {
             FragmentDefinition definition = resolved.get(node.nodeId());
             if (definition == null || node.level() < 1 || node.level() > definition.maxLevel()) continue;
@@ -102,10 +113,10 @@ public final class CircuitCompiler {
             String operatorMana = node.parameters().get("operator_mana_cost");
             double override = operator ? parseMana(operatorMana) : Double.NaN;
             mana += Double.isFinite(override) ? override : level.manaCost(); runtime += level.runtimeCost();
-            if (definition.id().equals("REPEAT")) runtime = Math.min(Integer.MAX_VALUE,
-                    runtime * Math.min(8, Math.max(1, parseInt(node.parameters().get("count"), node.level() + 1))));
+            if(definition.id().equals("REPEAT"))repetitions=Math.min(Integer.MAX_VALUE,repetitions*Math.min(8,Math.max(1,parseInt(node.parameters().get("count"),node.level()+1))));
         }
-        CircuitNode heal = circuit.nodes().stream().filter(node -> node.fragmentId().equals("HEAL")).findFirst().orElse(null);
+        runtime=Math.min(Integer.MAX_VALUE,runtime*repetitions);mana*=repetitions;
+        CircuitNode heal = circuit.nodes().stream().filter(node -> (node.fragmentId().equals("HEAL")||node.fragmentId().equals("VITALITY"))).findFirst().orElse(null);
         boolean customHealMana = operator && heal != null && parseMana(heal.parameters().get("operator_mana_cost")) >= 0;
         if (!customHealMana && heal != null && resolved.containsKey(heal.nodeId()) && resolved.get(heal.nodeId()).levels().containsKey(heal.level())) {
             double healing = resolved.get(heal.nodeId()).levels().get(heal.level()).power();
@@ -119,7 +130,7 @@ public final class CircuitCompiler {
         if (!operator && runtime > MAX_RUNTIME_COST) error(issues, "RUNTIME_BUDGET", null, "実行負荷 " + runtime + " が上限 " + MAX_RUNTIME_COST + " を超えています", "反復・分裂・高負荷ノードを減らしてください");
         if (issues.stream().anyMatch(issue -> issue.severity() == Severity.ERROR)) return new CompilationResult(null, issues);
         List<CircuitNode> execution = order.stream().map(nodes::get).toList();
-        return new CompilationResult(new CompiledSpell(circuit.circuitId(), circuit.revision(), execution, resolved, Math.ceil(mana), (int) Math.min(Integer.MAX_VALUE, runtime)), issues);
+        return new CompilationResult(new CompiledSpell(circuit.circuitId(), circuit.revision(), execution, resolved, Math.ceil(mana), (int) Math.min(Integer.MAX_VALUE, runtime), circuit.edges()), issues);
     }
 
     private static int parseInt(String value, int fallback) {

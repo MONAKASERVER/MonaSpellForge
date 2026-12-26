@@ -165,6 +165,7 @@ public final class FragmentPresentation {
         put(values, "CLAMP", "&6数値制限《クランプ》", "数値入力を設定した下限と上限の範囲に収める", "数値 上限 下限 制限");
         put(values, "SIGNAL_LATCH", "&9信号保持《シグナル・ラッチ》", "一度受けた真信号をリセット入力まで保持する", "信号 保持 ラッチ リセット");
 
+        ExpansionCatalog.ALL.forEach(e -> put(values, e.id(), "&b"+e.name(), e.name()+"（Lv.1～5、詳細は拡張魔術ガイド）", e.id()));
         return Map.copyOf(values);
     }
 

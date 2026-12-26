@@ -33,3 +33,15 @@ tasks.shadowJar {
 }
 
 tasks.build { dependsOn(tasks.shadowJar) }
+
+// Optional disposable integration server. Never included in the production JAR.
+if (project.hasProperty("expansionSmoke")) {
+    val smoke by sourceSets.creating {
+        compileClasspath += sourceSets.main.get().output + sourceSets.main.get().compileClasspath
+        runtimeClasspath += output + compileClasspath
+    }
+    tasks.register<Jar>("smokeJar") {
+        archiveBaseName.set("MonaSpellForgeSmoke")
+        from(smoke.output)
+    }
+}

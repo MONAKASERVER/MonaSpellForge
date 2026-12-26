@@ -22,10 +22,10 @@ public final class SpellMetrics {
         multiplier *= node(spell, "AMPLIFY_X4") != null ? 4.0
                 : node(spell, "AMPLIFY_X3") != null ? 3.0
                 : node(spell, "AMPLIFY_X2") != null ? 2.0 : 1.0;
-        double attack = Math.min(320, base * multiplier) * elementMultiplier(element == null ? "ARCANE" : element.fragmentId());
+        double attack = Math.min(1_000_000, base * multiplier) * elementMultiplier(element == null ? "ARCANE" : element.fragmentId());
 
         CircuitNode trueDamage = node(spell, "TRUE_DAMAGE");
-        if (trueDamage != null) attack = Math.min(1_200, Math.max(attack, parameters(spell, trueDamage).power() * multiplier));
+        if (trueDamage != null) attack = Math.min(1_000_000, Math.max(attack, parameters(spell, trueDamage).power() * multiplier));
 
         int hits = 1;
         CircuitNode repeat = node(spell, "REPEAT");
@@ -56,10 +56,7 @@ public final class SpellMetrics {
     }
 
     private static boolean isElement(String id) {
-        return switch (id.toUpperCase(Locale.ROOT)) {
-            case "FIRE", "ICE", "WIND", "EARTH", "LIGHTNING", "WATER", "LIGHT", "DARK", "POISON", "GRAVITY", "HEAL", "ARCANE" -> true;
-            default -> false;
-        };
+        return net.monacraft.spellforge.catalog.FragmentCatalog.ELEMENTS.contains(id)||net.monacraft.spellforge.catalog.ExpansionCatalog.ids(net.monacraft.spellforge.model.SpellModel.Category.ELEMENT).contains(id);
     }
 
     private static double elementMultiplier(String id) {

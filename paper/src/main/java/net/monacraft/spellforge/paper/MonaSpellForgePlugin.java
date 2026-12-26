@@ -27,16 +27,18 @@ public final class MonaSpellForgePlugin extends JavaPlugin {
     private ArcRuntimeService arcRuntime;
     private SpellEquipmentService equipment;
 
+    private CustomFragmentService customFragments;
     @Override public void onEnable() {
         try {
             saveDefaultConfig();
             for (String name : new String[]{"runtime.yml","upgrade.yml","integrations.yml","messages_ja.yml","messages_en.yml","fragments/catalog.yml"}) saveResourceIfMissing(name);
             ensureSecret();
             FragmentCatalog catalog = configuredCatalog();
-            CircuitCompiler compiler = new CircuitCompiler(catalog);
             database = new SpellDatabase(getDataFolder().toPath().resolve(getConfig().getString("database.file","monaspellforge.sqlite")));
             IntegrityService integrity = new IntegrityService(getConfig().getString("security.hmac-secret"));
             DefaultFragmentService fragments = new DefaultFragmentService(this,catalog,integrity,database);
+            customFragments = new CustomFragmentService(this,fragments,database);
+            CircuitCompiler compiler = new CircuitCompiler(catalog,customFragments::expand);
             DefaultCircuitService circuits = new DefaultCircuitService(database,compiler);
             CircuitEmbeddingService embedding = new CircuitEmbeddingService(circuits,fragments,database);
             boolean equipmentMana = getConfig().getBoolean("equipment-mana.enabled", true);
@@ -51,6 +53,7 @@ public final class MonaSpellForgePlugin extends JavaPlugin {
             McMmoExperienceGuard mcMmoExperience = new McMmoExperienceGuard(this);
             mcMmoExperience.register();
             spells = new DefaultSpellService(this,database,compiler,mana,new TickBudgetManager(getConfig().getDouble("runtime.minimum-tps",17),getConfig().getInt("runtime.max-runtime-cost",512)),arcCores,mcMmoExperience);
+            spells.setAppraisal(customFragments::appraise);
             editor = new EditorGui(fragments,circuits,embedding,spells,database);
             UpgradeService upgrades = new UpgradeService(this,fragments,database);
             ArcSysService arcSys = new ArcSysService(database, fragments, arcCores);
@@ -77,7 +80,7 @@ public final class MonaSpellForgePlugin extends JavaPlugin {
             Bukkit.getPluginManager().registerEvents(arcRuntime,this);
             getServer().getMessenger().registerIncomingPluginChannel(this,ProtocolBridge.CHANNEL,bridge);
             getServer().getMessenger().registerOutgoingPluginChannel(this,ProtocolBridge.CHANNEL);
-            MsfCommand commands=new MsfCommand(this,fragments,circuits,spells,editor,bridge,webEditor,upgrades,stones,swords,equipment,database,arcRuntime,arcCores);
+            MsfCommand commands=new MsfCommand(this,customFragments,fragments,circuits,spells,editor,bridge,webEditor,upgrades,stones,swords,equipment,database,arcRuntime,arcCores);
             getCommand("msf").setExecutor(commands);getCommand("msf").setTabCompleter(commands);
             Bukkit.getScheduler().runTaskTimer(this,()->editor.cleanup(getConfig().getLong("editor.session-timeout-seconds",900)*1000L),1200L,1200L);
             Bukkit.getScheduler().runTaskTimer(this,()->database.cleanupExpiredArcState(System.currentTimeMillis(),1000),1200L,1200L);
@@ -87,7 +90,8 @@ public final class MonaSpellForgePlugin extends JavaPlugin {
             getLogger().severe("MonaSpellForge could not start: "+error.getMessage());error.printStackTrace();Bukkit.getPluginManager().disablePlugin(this);
         }
     }
-    @Override public void onDisable(){if(equipment!=null)equipment.close();if(webEditor!=null)webEditor.close();if(arcRuntime!=null)arcRuntime.close();if(spells!=null)spells.cancelAll();if(hud!=null)hud.close();if(mana!=null)mana.close();if(database!=null)try{database.close();}catch(Exception e){getLogger().warning("DB close failed: "+e.getMessage());}}
+    @Override public void onDisable(){if(customFragments!=null)try{customFragments.close();}catch(Exception e){getLogger().warning(e.toString());}if(equipment!=null)equipment.close();if(webEditor!=null)webEditor.close();if(arcRuntime!=null)arcRuntime.close();if(spells!=null)spells.shutdown();if(hud!=null)hud.close();if(mana!=null)mana.close();if(database!=null)try{database.close();}catch(Exception e){getLogger().warning("DB close failed: "+e.getMessage());}}
+    java.util.Map<String,String> customNames(org.bukkit.entity.Player p,java.util.Set<java.util.UUID> instances){return customFragments.names(p.getUniqueId(),instances);}
     private void saveResourceIfMissing(String name){if(!new File(getDataFolder(),name).exists())saveResource(name,false);}
     private FragmentCatalog configuredCatalog() {
         FragmentCatalog base = FragmentCatalog.defaults();
