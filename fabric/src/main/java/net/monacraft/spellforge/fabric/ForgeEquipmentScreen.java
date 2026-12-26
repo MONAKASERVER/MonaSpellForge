@@ -101,5 +101,6 @@ final class ForgeEquipmentScreen extends Screen {
     }
     private void text(GuiGraphicsExtractor g, String s, int x, int y, int w, int color) { g.text(font, Component.literal(ForgeTheme.fit(font, s, w)), x, y, color, false); }
     @Override public boolean isPauseScreen() { return false; }
+    @Override public boolean keyPressed(net.minecraft.client.input.KeyEvent event) { return MovementWhileEditing.consumes(event) || super.keyPressed(event); }
     @Override public void onClose() { minecraft.setScreen(parent); }
 }

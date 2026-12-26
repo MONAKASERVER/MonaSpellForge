@@ -23,8 +23,8 @@ $env:JAVA_HOME='C:\path\to\jdk-25'
 
 成果物:
 
-- `paper/build/libs/MonaSpellForge-Paper-2.0.0-alpha.22.jar`
-- `fabric/build/libs/MonaSpellForge-Fabric-26.1.2-2.0.0-alpha.22.jar`
+- `paper/build/libs/MonaSpellForge-Paper-2.0.0-alpha.25.jar`
+- `fabric/build/libs/MonaSpellForge-Fabric-26.1.2-2.0.0-alpha.25.jar`
 
 Paper JARをサーバーの`plugins`へ、Fabric JARを各Javaクライアントの`mods`へ配置します。ModがないJava版・統合版は54スロットのサーバーGUIを利用できます。
 
@@ -32,7 +32,7 @@ Paper JARをサーバーの`plugins`へ、Fabric JARを各Javaクライアント
 
 [GitHub Releases](https://github.com/MONAKASERVER/MonaSpellForge/releases)から、利用中のMinecraftバージョンに対応する`MonaSpellForge-Fabric-*.jar`をダウンロードし、クライアントの`mods`フォルダへ配置してください。
 
-2.0.0-alpha.12の動作対象はMinecraft 26.1.2、Fabric Loader 0.19.4以降、Java 25です。PaperとFabricは同じMonaSpellForgeバージョンを使用してください。
+Fabric alpha.25の動作対象はMinecraft 26.1.2、Fabric Loader 0.19.4以降、Java 25です。Paper alpha.22と通信互換です。クライアントの旧Modを入れ替えてください。[リング・命名・移動の操作](docs/workspace-and-vr-ja.md)も参照してください。
 
 Java版・統合版共通のWebエディターは、ゲーム内で `/msf web` を実行して発行される6桁コードで連携します。コードは10分間・1回限り有効で、保存処理はPaper側でも所有権、所持ノード、Revision、回路上限を再検証します。
 

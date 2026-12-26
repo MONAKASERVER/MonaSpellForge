@@ -23,6 +23,8 @@ record ForgeLibraryLayout(int x, int y, int width, int height, boolean wide) {
     Rect search() { return new Rect(x + 12, y + 51, listWidth() - 94, BUTTON_HEIGHT); }
     Rect filter() { return new Rect(x + listWidth() - 74, y + 51, 86, BUTTON_HEIGHT); }
     Rect row(int index) { return new Rect(x + 12, listTop() + index * ROW_STEP, listWidth(), BUTTON_HEIGHT); }
+    Rect rowSelect(int index) { var r = row(index); return new Rect(r.x(), r.y(), r.width() - 52, r.height()); }
+    Rect rowRename(int index) { var r = row(index); return new Rect(r.right() - 48, r.y(), 48, r.height()); }
     Rect pagination(int index) { return new Rect(x + 12 + index * 30, paginationY(), 24, BUTTON_HEIGHT); }
     Rect action(int index) {
         if (wide) return new Rect(x + width - 204, actionY() + index * 26, 188, BUTTON_HEIGHT);

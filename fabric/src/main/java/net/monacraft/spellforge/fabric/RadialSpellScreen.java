@@ -2,144 +2,113 @@ package net.monacraft.spellforge.fabric;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 import net.monacraft.spellforge.protocol.SpellForgeProtocol;
-
-import java.util.ArrayList;
-import java.util.List;
-import java.util.UUID;
+import java.util.*;
 
 /** Hold the configured key, point at a spell, and release to select it. */
 final class RadialSpellScreen extends Screen {
-    private static final int[] COLORS = {
-            0xC8D95757, 0xC8DB8A52, 0xC8D5C354, 0xC878B86A,
-            0xC858B8A8, 0xC85A9FCB, 0xC87E80D0, 0xC8B77BC4
-    };
+    private static final int SIZE = 384;
     private final Screen parent;
     private final String token;
-    private String instanceId = "";
-    private String equipmentName = "魔術装備";
+    private final Map<Integer, Identifier> textures = new HashMap<>();
+    private final String prefix = "ring/" + UUID.randomUUID();
+    private String instanceId = "", equipmentName = "魔術装備";
     private List<Entry> entries = List.of();
     private int selected = -1;
-    private boolean ready;
-    private boolean sent;
+    private boolean ready, sent, previewHold;
     private final boolean clickToSelect = VivecraftCompat.active();
-
-    RadialSpellScreen(Screen parent, String token) {
-        super(Component.literal("魔術選択"));
-        this.parent = parent;
-        this.token = token;
-    }
-
+    RadialSpellScreen(Screen parent, String token) { super(Component.literal("魔術選択")); this.parent = parent; this.token = token; }
     @Override public boolean isPauseScreen() { return false; }
-    @Override public void tick() {
-        if (!clickToSelect && !MonaSpellForgeClient.radialKeyDown()) commit();
-    }
+    @Override public boolean isInGameUi() { return true; }
+    @Override public void extractBackground(GuiGraphicsExtractor g, int mx, int my, float delta) {}
+    @Override public void tick() { if (!previewHold && !clickToSelect && !MonaSpellForgeClient.radialKeyDown()) commit(); }
+    void previewHold() { previewHold = net.fabricmc.loader.api.FabricLoader.getInstance().isDevelopmentEnvironment() && Boolean.getBoolean("monaspellforge.preview"); }
     private void commit() {
-            if (ready && selected >= 0 && !sent) {
-                sent = true;
-                JsonObject request = new JsonObject();
-                request.addProperty("instanceId", instanceId);
-                request.addProperty("circuitId", entries.get(selected).id());
-                MonaSpellForgeClient.send(new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.EQUIPMENT_RING_SELECT,
-                        UUID.randomUUID(), token, null, 0, request.toString()));
-            }
-            onClose();
+        if (ready && selected >= 0 && !sent) {
+            sent = true;
+            JsonObject request = new JsonObject(); request.addProperty("instanceId", instanceId); request.addProperty("circuitId", entries.get(selected).id());
+            MonaSpellForgeClient.send(new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.EQUIPMENT_RING_SELECT, UUID.randomUUID(), token, null, 0, request.toString()));
+        }
+        onClose();
+    }
+    @Override public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
+        if (MovementWhileEditing.consumes(event)) return true;
+        if (event.key() == org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER) { commit(); return true; }
+        return super.keyPressed(event);
     }
     @Override public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
-        if (clickToSelect && event.button() == 0 && ready) {
-            int radius = Math.min(142, Math.max(88, Math.min(width, height) / 3));
-            int index = hoverIndex((int)event.x(), (int)event.y(), width / 2, height / 2, Math.max(42, radius / 3), radius);
+        if (event.button() == 0 && ready) {
+            int index = RadialMenuGeometry.index(event.x(), event.y(), width / 2, height / 2, RadialMenuGeometry.radius(width, height), entries.size());
             if (index >= 0) { selected = index; commit(); }
             return true;
         }
         return super.mouseClicked(event, doubleClick);
     }
-
     void accept(SpellForgeProtocol.Frame frame) {
         if (frame.type() != SpellForgeProtocol.Type.EQUIPMENT_RING_DATA) return;
         try {
             JsonObject data = JsonParser.parseString(frame.payload()).getAsJsonObject();
-            instanceId = data.get("instanceId").getAsString();
-            equipmentName = data.get("equipmentName").getAsString();
+            instanceId = data.get("instanceId").getAsString(); equipmentName = data.get("equipmentName").getAsString();
             List<Entry> parsed = new ArrayList<>();
             for (var element : data.getAsJsonArray("spells")) {
-                JsonObject spell = element.getAsJsonObject();
-                parsed.add(new Entry(spell.get("circuitId").getAsString(), spell.get("name").getAsString()));
+                var spell = element.getAsJsonObject(); parsed.add(new Entry(spell.get("circuitId").getAsString(), spell.get("name").getAsString()));
             }
-            entries = List.copyOf(parsed);
-            selected = Math.floorMod(data.has("selectedIndex") ? data.get("selectedIndex").getAsInt() : 0, Math.max(1, entries.size()));
-            ready = !entries.isEmpty();
-        } catch (RuntimeException ignored) {
-            ready = false;
-        }
+            releaseTextures(); entries = List.copyOf(parsed);
+            selected = Math.floorMod(data.has("selectedIndex") ? data.get("selectedIndex").getAsInt() : 0, Math.max(1, entries.size())); ready = !entries.isEmpty();
+        } catch (RuntimeException ignored) { ready = false; }
     }
-
-    @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
-        graphics.fill(0, 0, width, height, 0x38000000);
-        int cx = width / 2, cy = height / 2;
-        int radius = Math.min(142, Math.max(88, Math.min(width, height) / 3));
-        int inner = Math.max(42, radius / 3);
+    private Identifier texture() {
+        return textures.computeIfAbsent(selected, index -> {
+            NativeImage image = new NativeImage(SIZE, SIZE, false);
+            int[] pixels = RingRasterizer.render(SIZE, entries.size(), index);
+            for (int y = 0; y < SIZE; y++) for (int x = 0; x < SIZE; x++) image.setPixel(x, y, pixels[y * SIZE + x]);
+            Identifier id = Identifier.fromNamespaceAndPath("monaspellforge", prefix + "/" + index);
+            minecraft.getTextureManager().register(id, new DynamicTexture(() -> "MonaSpellForge spell ring", image)); return id;
+        });
+    }
+    @Override public void extractRenderState(GuiGraphicsExtractor g, int mx, int my, float delta) {
+        int cx = width / 2, cy = height / 2, radius = RadialMenuGeometry.radius(width, height);
         if (ready) {
-            int hovered = hoverIndex(mouseX, mouseY, cx, cy, inner, radius);
-            if (hovered >= 0) selected = hovered;
-            for (int i = 0; i < entries.size(); i++) drawSector(graphics, cx, cy, inner, radius, i, entries.size(), i == selected);
-            graphics.fill(cx - inner + 2, cy - inner + 2, cx + inner - 2, cy + inner - 2, 0xE91A2029);
-            graphics.centeredText(font, Component.literal(selected >= 0 ? entries.get(selected).name() : equipmentName), cx, cy - 4, 0xFFFFFFFF);
-            graphics.centeredText(font, Component.literal(equipmentName), cx, cy + 12, 0xFFB8C5D2);
+            int hovered = RadialMenuGeometry.index(mx, my, cx, cy, radius, entries.size()); if (hovered >= 0) selected = hovered;
+            g.blit(RenderPipelines.GUI_TEXTURED, texture(), cx - radius, cy - radius, 0, 0, radius * 2, radius * 2, SIZE, SIZE, SIZE, SIZE);
+            g.nextStratum();
             for (int i = 0; i < entries.size(); i++) {
-                double angle = angleFor(i, entries.size());
-                int tx = cx + (int)(Math.cos(angle) * (inner + radius) / 2);
-                int ty = cy + (int)(Math.sin(angle) * (inner + radius) / 2);
-                graphics.centeredText(font, Component.literal(ForgeTheme.fit(font, entries.get(i).name(), Math.max(45, radius - inner))), tx, ty - 4,
-                        i == selected ? 0xFFFFFFFF : 0xFFE4E8ED);
+                double angle = RadialMenuGeometry.angle(i, entries.size());
+                int tx = cx + (int)(Math.cos(angle) * radius * .81), ty = cy + (int)(Math.sin(angle) * radius * .81);
+                rune(g, tx, ty - 5, i, i == selected);
             }
-            graphics.centeredText(font, Component.literal(clickToSelect ? "トリガーで選択 / 戻るで閉じる" : "キーを離すと選択"), cx, Math.min(height - 18, cy + radius + 12), ForgeTheme.TEXT);
-        } else {
-            graphics.fill(cx - 86, cy - 28, cx + 86, cy + 28, 0xE91A2029);
-            graphics.centeredText(font, Component.literal("複数の魔術を登録した装備をメインハンドに持ってください"), cx, cy - 4, 0xFFFFFFFF);
-            graphics.centeredText(font, Component.literal(clickToSelect ? "戻る（Esc）で閉じます" : "キーを離すと閉じます"), cx, cy + 12, 0xFFB8C5D2);
-        }
-        super.extractRenderState(graphics, mouseX, mouseY, delta);
-    }
-
-    private int hoverIndex(int mx, int my, int cx, int cy, int inner, int outer) {
-        double dx = mx - cx, dy = my - cy;
-        double distance = Math.sqrt(dx * dx + dy * dy);
-        if (distance < inner || distance > outer) return -1;
-        double angle = Math.atan2(dy, dx);
-        double step = Math.PI * 2 / entries.size();
-        return Math.floorMod((int)Math.floor((angle + Math.PI / 2 + step / 2) / step), entries.size());
-    }
-
-    private void drawSector(GuiGraphicsExtractor graphics, int cx, int cy, int inner, int outer,
-                            int index, int count, boolean active) {
-        double step = Math.PI * 2 / count;
-        double center = angleFor(index, count);
-        double half = step / 2 - 0.025;
-        int startY = cy - outer, endY = cy + outer;
-        int color = COLORS[index % COLORS.length];
-        if (active) color |= 0x20000000;
-        for (int y = startY; y <= endY; y += 2) {
-            double dy = y - cy;
-            double outerX = Math.sqrt(Math.max(0, outer * outer - dy * dy));
-            int run = -1;
-            for (int x = cx - (int)outerX; x <= cx + outerX; x += 2) {
-                double dx = x - cx;
-                double distance = dx * dx + dy * dy;
-                double angle = Math.atan2(dy, dx);
-                double diff = Math.atan2(Math.sin(angle - center), Math.cos(angle - center));
-                boolean inside = distance >= inner * inner && distance <= outer * outer && Math.abs(diff) <= half;
-                if (inside && run < 0) run = x;
-                else if (!inside && run >= 0) { graphics.fill(run, y, x, y + 2, color); run = -1; }
+            g.nextStratum();
+            center(g, "魔術を選択", cx, cy - 24, 0xFF91AAA3);
+            center(g, ForgeTheme.fit(font, entries.get(selected).name(), (int)(radius * .9)), cx, cy - 4, 0xFFF2D990);
+            center(g, ForgeTheme.fit(font, equipmentName, (int)(radius * .85)), cx, cy + 15, 0xFFC0CFCC);
+            for (int i = 0; i < entries.size(); i++) {
+                double angle = RadialMenuGeometry.angle(i, entries.size());
+                int tx = cx + (int)(Math.cos(angle) * radius * .81), ty = cy + (int)(Math.sin(angle) * radius * .81);
+                center(g, ForgeTheme.fit(font, entries.get(i).name(), Math.max(35, (int)(radius * Math.min(1, 4.0 / entries.size())))), tx, ty + 7, i == selected ? 0xFFFFE8A6 : 0xFFDEE8E5);
             }
-            if (run >= 0) graphics.fill(run, y, cx + (int)outerX + 1, y + 2, color);
-        }
+        } else center(g, ForgeTheme.fit(font, "複数の魔術を登録した装備を持ってください", width - 24), cx, cy, 0xFFFFFFFF);
+        g.nextStratum();
+        center(g, ForgeTheme.fit(font, clickToSelect ? "トリガーで選択 / 戻るで取消" : "WASDで移動 / 選択キーを離して確定 / Escで取消", width - 16), cx, Math.min(height - 15, cy + radius + 14), 0xFFD4DFDC);
     }
-
-    private static double angleFor(int index, int count) { return -Math.PI / 2 + Math.PI * 2 * index / count; }
+    private void rune(GuiGraphicsExtractor g, int x, int y, int index, boolean active) {
+        int color = active ? 0xFFFFD98A : 0xFFABC5BD;
+        g.pose().pushMatrix(); g.pose().translate(x, y); g.pose().rotate((float)Math.PI / 4);
+        g.fill(-6, -6, 6, 6, color); g.fill(-5, -5, 5, 5, 0xFF1B2C30); g.pose().popMatrix();
+        g.fill(x - 1, y - 4, x + 1, y + 4, color); g.fill(x - 4, y - 1, x + 4, y + 1, color);
+        if (index % 2 == 1) { g.fill(x - 2, y - 2, x + 2, y + 2, color); }
+    }
+    private void center(GuiGraphicsExtractor g, String text, int x, int y, int color) {
+        g.pose().pushMatrix(); g.pose().translate(x - font.width(text) / 2f, y); g.text(font, Component.literal(text), 0, 0, color, false); g.pose().popMatrix();
+    }
+    private void releaseTextures() { if (minecraft != null) for (Identifier id : textures.values()) minecraft.getTextureManager().release(id); textures.clear(); }
+    @Override public void removed() { releaseTextures(); super.removed(); }
     @Override public void onClose() { if (minecraft != null) minecraft.setScreen(parent); }
     private record Entry(String id, String name) {}
 }

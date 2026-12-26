@@ -149,11 +149,12 @@ public final class SpellForgeScreen extends Screen {
             windows = new WorkbenchWindows(width, height, vr); WorkbenchPreferences.load(windows);
         } else windows.viewport(width, height);
         windowWidgets.clear(); dockWidgets.clear(); nameBox = null; searchBox = null; operatorManaBox = null;
-        int dockWidth = Math.max(24, (width - 16 - 6 * 4) / 7), dx = 8;
+        int dockWidth = Math.max(24, (width - 16 - 7 * 4) / 8), dx = 8;
         for (Panel panel : Panel.values()) {
             String label = (windows.window(panel).visible ? "● " : "") + panel.title;
             dockButton(label, dx, dockWidth, () -> { windows.toggle(panel); persistLayout(); rebuildWidgets(); }); dx += dockWidth + 4;
         }
+        dockButton("命名", dx, dockWidth, () -> minecraft.setScreen(new SpellNameScreen(this, circuit, token))); dx += dockWidth + 4;
         dockButton("プレイ", dx, dockWidth, this::enterPlay); dx += dockWidth + 4;
         dockButton("整列", dx, dockWidth, () -> { windows.reset(); persistLayout(); rebuildWidgets(); });
         Rect controls = panelContent(Panel.CONTROLS);
@@ -238,6 +239,7 @@ public final class SpellForgeScreen extends Screen {
         }, Component.literal("未保存の変更があります"), Component.literal("保存せずに編集画面を閉じますか？"),
                 Component.literal("保存せずに閉じる"), Component.literal("編集へ戻る")));
     }
+    UUID circuitId() { return circuit.circuitId(); }
     void accept(SpellForgeProtocol.Frame frame) {
         switch (frame.type()) {
             case EDITOR_DATA -> acceptPalette(frame.payload());
@@ -545,6 +547,8 @@ public final class SpellForgeScreen extends Screen {
         }
     }
 
+    @Override public boolean isInGameUi() { return true; }
+    @Override public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {}
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         renderWorkspace(graphics, mouseX, mouseY, delta, false);
@@ -1112,6 +1116,7 @@ public final class SpellForgeScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
+        if (MovementWhileEditing.consumes(event)) return true;
         if (!(getFocused() instanceof EditBox) && MonaSpellForgeClient.isWorkbenchKey(event)) { MonaSpellForgeClient.toggleWorkbench(); return true; }
         if (getFocused() instanceof EditBox && event.hasControlDown()
                 && (event.key() == GLFW_KEY_Z || event.key() == GLFW_KEY_Y)) {

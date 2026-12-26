@@ -10,6 +10,7 @@ dependencies {
     minecraft("com.mojang:minecraft:${property("minecraft_version")}")
     implementation("net.fabricmc:fabric-loader:${property("loader_version")}")
     implementation("net.fabricmc.fabric-api:fabric-api:${property("fabric_api_version")}")
+    compileOnly("net.fabricmc:sponge-mixin:0.17.4+mixin.0.8.7")
     implementation(project(":shared"))
     include(project(":shared"))
     implementation("org.java-websocket:Java-WebSocket:1.6.0")
@@ -36,6 +37,7 @@ loom {
         named("client") {
             if (project.hasProperty("workspacePreview")) {
                 vmArg("-Dmonaspellforge.preview=true")
+                if (project.hasProperty("previewFixes")) vmArg("-Dmonaspellforge.previewFixes=true")
                 vmArg("-Xmx1G")
                 programArgs("--width", "1280", "--height", "800")
             }

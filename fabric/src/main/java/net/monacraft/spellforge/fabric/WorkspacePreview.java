@@ -19,6 +19,7 @@ import java.util.UUID;
 final class WorkspacePreview {
     static void initialize() {
         if (!net.fabricmc.loader.api.FabricLoader.getInstance().isDevelopmentEnvironment() || !Boolean.getBoolean("monaspellforge.preview")) return;
+        if (Boolean.getBoolean("monaspellforge.previewFixes")) { ClientFixesPreview.initialize(); return; }
         ClientTickEvents.END_CLIENT_TICK.register(new java.util.function.Consumer<Minecraft>() {
             private SpellForgeScreen screen;
             private int ticks;
@@ -69,7 +70,7 @@ final class WorkspacePreview {
         Screenshot.grab(new File("workspace-preview"), name, client.getMainRenderTarget(), 1,
                 result -> org.slf4j.LoggerFactory.getLogger("MonaSpellForge").info("Workspace preview screenshot: {}", result.getString()));
     }
-    private static Circuit fixture() {
+    static Circuit fixture() {
         CircuitNode trigger = node(0, "RIGHT_CLICK", 0.5, 1), fire = node(1, "FIRE", 1.6, 1),
                 shape = node(2, "PROJECTILE", 2.7, 1), target = node(3, "LOOK_TARGET", 1.6, 2.1);
         Instant now = Instant.now();

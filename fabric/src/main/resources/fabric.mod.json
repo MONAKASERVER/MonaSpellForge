@@ -6,6 +6,7 @@
   "description": "Advanced 5x5 spell circuit editor for MONAKA SERVER",
   "authors": ["MONAKA SERVER"],
   "environment": "client",
+  "mixins": ["monaspellforge.client.mixins.json"],
   "entrypoints": {"client": ["net.monacraft.spellforge.fabric.MonaSpellForgeClient"]},
   "suggests": {"vivecraft": "*"},
   "depends": {

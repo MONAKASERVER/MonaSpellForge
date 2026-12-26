@@ -17,6 +17,27 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class SpellDatabaseTest {
     @TempDir Path temp;
+    @Test void renamingEmbeddedCircuitPersistsWithoutConsumingFragmentsAgain() throws Exception {
+        Path path = temp.resolve("rename.sqlite");
+        UUID owner = UUID.randomUUID(), fragmentId = UUID.randomUUID();
+        Circuit original;
+        try (SpellDatabase database = new SpellDatabase(path)) {
+            FragmentInstance fragment = new FragmentInstance(fragmentId, "FIRE", 1, owner, "test", Instant.now());
+            database.recordIssuance(fragment, "test"); database.storeFragment(fragment);
+            Circuit empty = Circuit.empty(owner);
+            CircuitNode node = new CircuitNode(UUID.randomUUID(), 0, fragmentId, "FIRE", 1, Map.of(), 2, 3);
+            original = database.saveEmbedded(new Circuit(empty.circuitId(), owner, "old", 0, 1, List.of(node), List.of(), empty.createdAt(), empty.updatedAt()), 0, Set.of(fragmentId), List.of());
+            Circuit renamed = new Circuit(original.circuitId(), owner, "星巡りの炎", original.revision(), original.schemaVersion(), original.nodes(), original.edges(), original.createdAt(), original.updatedAt());
+            Circuit result = database.saveEmbedded(renamed, original.revision(), Set.of(), List.of());
+            assertEquals(2, result.revision()); assertEquals(original.nodes(), result.nodes());
+            assertTrue(database.storedFragments(owner).isEmpty());
+            assertThrows(SpellDatabase.OptimisticConflict.class, () -> database.saveEmbedded(renamed, original.revision(), Set.of(), List.of()));
+        }
+        try (SpellDatabase reopened = new SpellDatabase(path)) {
+            Circuit loaded = reopened.circuit(original.circuitId()).orElseThrow();
+            assertEquals("星巡りの炎", loaded.name()); assertEquals(2, loaded.revision()); assertEquals(original.nodes(), loaded.nodes());
+        }
+    }
     @Test void persistsCircuitAndEnforcesRevision() throws Exception {
         UUID owner=UUID.randomUUID();Circuit input=Circuit.empty(owner);
         try(SpellDatabase database=new SpellDatabase(temp.resolve("test.sqlite"))){

@@ -60,11 +60,12 @@ final class ForgeLibraryScreen extends Screen {
         for (int i = 0, start = page * rows(); i < rows() && start + i < visible.size(); i++) {
             CircuitSummary entry = visible.get(start + i);
             String label = (entry.circuitId().equals(selected) ? "▶ " : "") + (entry.active() ? "● " : "") + entry.name();
-            button(ForgeTheme.fit(font, label, listWidth() - 16), layout().row(i), () -> { selected = entry.circuitId(); deleteArmed = null; rebuildWidgets(); });
+            button(ForgeTheme.fit(font, label, listWidth() - 68), layout().rowSelect(i), () -> { selected = entry.circuitId(); deleteArmed = null; rebuildWidgets(); });
+            button("命名", layout().rowRename(i), () -> MonaSpellForgeClient.requestRename(entry.circuitId(), this, token));
         }
         button("<", layout().pagination(0), () -> { page--; rebuildWidgets(); }).active = page > 0;
         button(">", layout().pagination(1), () -> { page++; rebuildWidgets(); }).active = page + 1 < pages;
-        button("新しい魔術", layout().footer(0), () -> send(SpellForgeProtocol.Type.CIRCUIT_CREATE_REQ, null));
+        button("新しい魔術", layout().footer(0), () -> MonaSpellForgeClient.requestCreate(this, token));
         button("装備管理", layout().footer(1), () -> minecraft.setScreen(new ForgeEquipmentScreen(this, token)));
         button("更新", layout().footer(2), () -> send(SpellForgeProtocol.Type.CIRCUIT_LIBRARY_REQ, null));
         button("閉じる", layout().footer(3), this::onClose);
@@ -114,6 +115,8 @@ final class ForgeLibraryScreen extends Screen {
         super.extractRenderState(g, mx, my, delta);
     }
     private void text(GuiGraphicsExtractor g, String text, int x, int y, int w, int color) { g.text(font, Component.literal(ForgeTheme.fit(font, text, w)), x, y, color, false); }
+    void requestRefresh() { send(SpellForgeProtocol.Type.CIRCUIT_LIBRARY_REQ, null); }
+    @Override public boolean keyPressed(net.minecraft.client.input.KeyEvent event) { return MovementWhileEditing.consumes(event) || super.keyPressed(event); }
     @Override public void onClose() { minecraft.setScreen(parent); }
     @Override public boolean isPauseScreen() { return false; }
 }
