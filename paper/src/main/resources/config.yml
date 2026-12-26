@@ -100,3 +100,5 @@ equipment:
 # Bedrock native forms via optional Floodgate; Java and the legacy chest UI remain available.
 bedrock-ui:
   enabled: true
+  # Resource-pack JSON UI theme; false keeps the original native forms.
+  json-ui: true

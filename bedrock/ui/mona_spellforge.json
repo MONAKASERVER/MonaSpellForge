@@ -1,0 +1,151 @@
+{
+  "namespace": "mona_spellforge",
+  "long_router": {
+    "type": "panel",
+    "size": ["100%", "100%"],
+    "controls": [
+      {
+        "vanilla@server_form.long_form": {
+          "bindings": [
+            {"binding_name": "#title_text", "binding_type": "global"},
+            {"binding_type": "view", "source_property_name": "((#title_text - 'MSFUI31 | ') = #title_text)", "target_property_name": "#visible"}
+          ]
+        }
+      },
+      {
+        "workshop@mona_spellforge.window": {
+          "$msf_body": "server_form.long_form_panel",
+          "bindings": [
+            {"binding_name": "#title_text", "binding_type": "global"},
+            {"binding_type": "view", "source_property_name": "(not ((#title_text - 'MSFUI31 | ') = #title_text))", "target_property_name": "#visible"}
+          ]
+        }
+      }
+    ]
+  },
+  "custom_router": {
+    "type": "panel",
+    "size": ["100%", "100%"],
+    "controls": [
+      {
+        "vanilla@server_form.custom_form": {
+          "bindings": [
+            {"binding_name": "#title_text", "binding_type": "global"},
+            {"binding_type": "view", "source_property_name": "((#title_text - 'MSFUI31 | ') = #title_text)", "target_property_name": "#visible"}
+          ]
+        }
+      },
+      {
+        "workshop@mona_spellforge.window": {
+          "$msf_body": "server_form.custom_form_panel",
+          "bindings": [
+            {"binding_name": "#title_text", "binding_type": "global"},
+            {"binding_type": "view", "source_property_name": "(not ((#title_text - 'MSFUI31 | ') = #title_text))", "target_property_name": "#visible"}
+          ]
+        }
+      }
+    ]
+  },
+  "window": {
+    "type": "panel",
+    "anchor_from": "center",
+    "anchor_to": "center",
+    "size": ["100% - 16px", "100% - 24px"],
+    "max_size": [420, 300],
+    "layer": 2,
+    "$main_header_text_color": [0.88, 0.96, 0.98],
+    "$default_text_color": [0.88, 0.96, 0.98],
+    "$hover_text_color": [1.0, 1.0, 1.0],
+    "$pressed_text_color": [0.73, 0.94, 1.0],
+    "$default_button_texture": "textures/monaspellforge/button",
+    "$hover_button_texture": "textures/monaspellforge/button_focus",
+    "$pressed_button_texture": "textures/monaspellforge/button_pressed",
+    "controls": [
+      {
+        "frame": {
+          "type": "image",
+          "texture": "textures/monaspellforge/window",
+          "size": ["100%", "100%"],
+          "layer": 0
+        }
+      },
+      {
+        "header": {
+          "type": "image",
+          "texture": "textures/monaspellforge/header",
+          "size": ["100% - 4px", 32],
+          "anchor_from": "top_middle",
+          "anchor_to": "top_middle",
+          "offset": [0, 2],
+          "layer": 1
+        }
+      },
+      {
+        "emblem": {
+          "type": "image",
+          "texture": "textures/monaspellforge/spell",
+          "size": [22, 22],
+          "anchor_from": "top_left",
+          "anchor_to": "top_left",
+          "offset": [8, 7],
+          "layer": 3
+        }
+      },
+      {
+        "title": {
+          "type": "label",
+          "text": "#text",
+          "color": [0.76, 0.96, 1.0],
+          "shadow": false,
+          "size": ["100% - 78px", 24],
+          "anchor_from": "top_left",
+          "anchor_to": "top_left",
+          "offset": [34, 6],
+          "layer": 4,
+          "bindings": [
+            {"binding_name": "#title_text", "binding_type": "global"},
+            {"binding_type": "view", "source_property_name": "(#title_text - 'MSFUI31 | ')", "target_property_name": "#text"}
+          ]
+        }
+      },
+      {
+        "close@common_buttons.light_text_button": {
+          "$pressed_button_name": "button.menu_exit",
+          "$button_text": "×",
+          "size": [28, 24],
+          "anchor_from": "top_right",
+          "anchor_to": "top_right",
+          "offset": [-6, 6],
+          "layer": 6
+        }
+      },
+      {
+        "body": {
+          "type": "panel",
+          "size": ["100% - 18px", "100% - 62px"],
+          "anchor_from": "top_middle",
+          "anchor_to": "top_middle",
+          "offset": [0, 40],
+          "layer": 2,
+          "controls": [
+            {"native_content@$msf_body": {}}
+          ]
+        }
+      },
+      {
+        "hint": {
+          "type": "label",
+          "text": "タップ／方向キーで選択　決定で実行",
+          "font_scale_factor": 0.8,
+          "color": [0.55, 0.76, 0.81],
+          "shadow": false,
+          "size": ["100% - 20px", 14],
+          "anchor_from": "bottom_middle",
+          "anchor_to": "bottom_middle",
+          "offset": [0, -5],
+          "layer": 3
+        }
+      }
+    ]
+  }
+}

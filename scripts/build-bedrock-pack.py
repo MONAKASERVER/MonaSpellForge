@@ -1,14 +1,16 @@
-"""Build original cosmetic form icons. No behavior pack, music, or global UI overrides."""
+"""Build original JSON UI and icons. No behavior pack, client scripts, or music."""
 from pathlib import Path
 import hashlib
 import json
+import re
 import struct
 import uuid
 import zipfile
 import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = [2, 0, 30]
+RELEASE = re.search(r'version = "([^"]+)"', (ROOT/'build.gradle.kts').read_text(encoding='utf-8')).group(1)
+VERSION = [2, 0, int(RELEASE.rsplit('.', 1)[1])]
 NAMESPACE = uuid.UUID('2ab59b12-739f-4a27-b6bc-4efb43372bac')
 GLYPHS = {
     'equipment': ['0011100','0011100','1111111','1011101','0011100','0010100','0110110'],
@@ -30,16 +32,39 @@ def png(glyph, size=64):
             if 0 <= gx < 7 and 0 <= gy < 7 and glyph[gy][gx] == '1':
                 color = (151, 237, 225, 255) if (x+y)%6 else (232, 255, 250, 255)
                 pixels[(y*size+x)*4:(y*size+x+1)*4] = bytes(color)
+    return encode_png(pixels,size)
+
+def encode_png(pixels,size):
     def chunk(kind, data):
         return struct.pack('>I', len(data))+kind+data+struct.pack('>I',zlib.crc32(kind+data)&0xffffffff)
     raw = b''.join(b'\0'+pixels[y*size*4:(y+1)*size*4] for y in range(size))
     return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',size,size,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(raw,9))+chunk(b'IEND',b'')
 
+def panel_png(fill,border):
+    pixels=bytearray()
+    for y in range(16):
+        for x in range(16):
+            edge=min(x,y,15-x,15-y)
+            pixels.extend(border if edge<2 else fill)
+    return encode_png(pixels,16)
+
 def build():
-    manifest = {'format_version':2,'header':{'name':'MonaSpellForge 統合版UI','description':'魔導装備・術式編集のネイティブ画面用アイコン / MONAKA SERVER','uuid':str(uuid.uuid5(NAMESPACE,'header')),'version':VERSION,'min_engine_version':[1,21,0]},'modules':[{'type':'resources','uuid':str(uuid.uuid5(NAMESPACE,'resources')),'version':VERSION}]}
+    manifest = {'format_version':2,'header':{'name':'MonaSpellForge 統合版UI','description':'魔導装備・術式編集のJSON UI / MONAKA SERVER','uuid':str(uuid.uuid5(NAMESPACE,'header')),'version':VERSION,'min_engine_version':[1,21,0]},'modules':[{'type':'resources','uuid':str(uuid.uuid5(NAMESPACE,'resources')),'version':VERSION}]}
     files = {'manifest.json':json.dumps(manifest,ensure_ascii=False,indent=2).encode(),'pack_icon.png':png(GLYPHS['spell'])}
     files.update({f'textures/monaspellforge/{name}.png':png(glyph) for name,glyph in GLYPHS.items()})
-    target = ROOT/'artifacts'/'MonaSpellForge-Bedrock-2.0.0-alpha.30.mcpack'
+    for name,fill,border in [
+        ('window',(7,22,30,232),(102,203,219,255)),
+        ('header',(14,48,62,245),(28,88,104,255)),
+        ('button',(20,48,62,245),(43,101,118,255)),
+        ('button_focus',(34,93,112,255),(145,232,244,255)),
+        ('button_pressed',(12,40,53,255),(101,206,224,255))
+    ]:
+        path=f'textures/monaspellforge/{name}'
+        files[path+'.png']=panel_png(fill,border)
+        files[path+'.json']=json.dumps({'nineslice_size':2,'base_size':[16,16]},indent=2).encode()
+    for source in (ROOT/'bedrock'/'ui').glob('*.json'):
+        data=source.read_bytes();json.loads(data);files['ui/'+source.name]=data
+    target = ROOT/'artifacts'/f'MonaSpellForge-Bedrock-{RELEASE}.mcpack'
     target.parent.mkdir(exist_ok=True)
     with zipfile.ZipFile(target,'w',compression=zipfile.ZIP_DEFLATED) as archive:
         for name,data in sorted(files.items()):

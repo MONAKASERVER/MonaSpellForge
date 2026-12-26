@@ -1,0 +1,18 @@
+{
+  "namespace": "server_form",
+  "main_screen_content": {
+    "type": "panel",
+    "size": ["100%", "100%"],
+    "controls": [
+      {
+        "server_form_factory": {
+          "type": "factory",
+          "control_ids": {
+            "long_form": "@mona_spellforge.long_router",
+            "custom_form": "@mona_spellforge.custom_router"
+          }
+        }
+      }
+    ]
+  }
+}

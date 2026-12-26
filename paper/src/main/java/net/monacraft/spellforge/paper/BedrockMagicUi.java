@@ -86,7 +86,7 @@ final class BedrockMagicUi implements Listener, AutoCloseable {
     var ticket = gate.open(p.getUniqueId(), System.currentTimeMillis());
     Object form =
         codec.simple(
-            "MonaSpellForge | " + title,
+            BedrockUiProtocol.title(title, plugin.getConfig().getBoolean("bedrock-ui.json-ui", true)),
             content,
             safe.stream()
                 .map(c ->
@@ -105,7 +105,7 @@ final class BedrockMagicUi implements Listener, AutoCloseable {
     var ticket = gate.open(p.getUniqueId(), System.currentTimeMillis());
     Object form =
         codec.input(
-            "MonaSpellForge | " + title,
+            BedrockUiProtocol.title(title, plugin.getConfig().getBoolean("bedrock-ui.json-ui", true)),
             fields,
             values -> answer(p, ticket, () -> submit.accept(values)),
             () -> answer(p, ticket, () -> {}));

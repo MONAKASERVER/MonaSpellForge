@@ -14,4 +14,6 @@ node_modules/
 *.tsbuildinfo
 *.vsix
 artifacts/
+__pycache__/
+*.pyc
 
