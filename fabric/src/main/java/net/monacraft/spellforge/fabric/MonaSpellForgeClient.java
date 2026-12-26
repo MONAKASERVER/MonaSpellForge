@@ -22,15 +22,27 @@ public final class MonaSpellForgeClient implements ClientModInitializer {
     private static final Gson GSON=new GsonBuilder().registerTypeAdapter(Instant.class,(com.google.gson.JsonSerializer<Instant>)(value,type,context)->new com.google.gson.JsonPrimitive(value.toEpochMilli())).registerTypeAdapter(Instant.class,(com.google.gson.JsonDeserializer<Instant>)(json,type,context)->Instant.ofEpochMilli(json.getAsLong())).create();
     private static final KeyMapping.Category CATEGORY = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("monaspellforge", "controls"));
     private static KeyMapping radialKey;
+    private static KeyMapping workbenchKey, hudKey;
+    private static SpellForgeScreen workbench;
+    private static boolean hudVisible = true;
+    private static long lastWorkbenchToggle;
     private static volatile String sessionToken = "";
     @Override public void onInitializeClient(){
         radialKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.monaspellforge.radial_select", InputConstants.Type.KEYSYM, InputConstants.KEY_R, CATEGORY));
+        workbenchKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.monaspellforge.workbench", InputConstants.Type.KEYSYM, InputConstants.KEY_G, CATEGORY));
+        hudKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.monaspellforge.workspace_hud", InputConstants.Type.KEYSYM, InputConstants.KEY_H, CATEGORY));
+        net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("monaspellforge", "workspace"), (graphics, delta) -> {
+            Minecraft client = Minecraft.getInstance();
+            if (hudVisible && !client.options.hideGui && client.player != null && client.screen == null && workbench != null) workbench.renderPinnedHud(graphics, delta.getGameTimeDeltaPartialTick(false));
+        });
         PayloadTypeRegistry.serverboundPlay().register(BridgePayload.TYPE,BridgePayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(BridgePayload.TYPE,BridgePayload.CODEC);
         ClientPlayNetworking.registerGlobalReceiver(BridgePayload.TYPE,(payload,context)->context.client().execute(()->receive(context.client(),payload.data())));
         ClientPlayConnectionEvents.JOIN.register((handler,sender,client)->send(new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.HELLO,UUID.randomUUID(),"",null,0,"fabric-26.1.2;fragments=107")));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->{sessionToken="";ArcSysDeveloperBridge.stopBridge();});
+        ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->{sessionToken="";workbench=null;ArcSysDeveloperBridge.stopBridge();});
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            while (workbenchKey.consumeClick()) if (client.player != null) toggleWorkbench();
+            while (hudKey.consumeClick()) if (client.player != null && client.screen == null) hudVisible = !hudVisible;
             while (radialKey.consumeClick()) {
                 if (client.player == null || client.screen != null || sessionToken.isBlank()) continue;
                 RadialSpellScreen screen = new RadialSpellScreen(null, sessionToken);
@@ -38,6 +50,7 @@ public final class MonaSpellForgeClient implements ClientModInitializer {
                 send(new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.EQUIPMENT_RING_REQ, UUID.randomUUID(), sessionToken, null, 0, ""));
             }
         });
+        WorkspacePreview.initialize();
     }
     private static void receive(net.minecraft.client.Minecraft client,byte[] data){
         try{
@@ -50,7 +63,8 @@ public final class MonaSpellForgeClient implements ClientModInitializer {
                 if(client.screen instanceof RadialSpellScreen screen) screen.accept(frame);
             }else if(frame.type()==SpellForgeProtocol.Type.OPEN_EDITOR){
                 Circuit circuit=GSON.fromJson(frame.payload(),Circuit.class);
-                client.setScreen(new SpellForgeScreen(client.screen,circuit,frame.sessionToken()));
+                workbench = new SpellForgeScreen(client.screen,circuit,frame.sessionToken());
+                client.setScreen(workbench);
             }else if(frame.type()==SpellForgeProtocol.Type.CIRCUIT_LIBRARY){
                 if(client.screen instanceof ForgeLibraryScreen screen) { screen.accept(frame); return; }
                 CircuitLibrary library=GSON.fromJson(frame.payload(),CircuitLibrary.class);
@@ -59,18 +73,32 @@ public final class MonaSpellForgeClient implements ClientModInitializer {
                 else if(parent instanceof SpellForgeScreen screen)parent=screen.parentScreen();
                 if(parent instanceof ForgeLibraryScreen screen){screen.accept(frame);client.setScreen(screen);return;}
                 client.setScreen(new ForgeLibraryScreen(parent,library,frame.sessionToken()));
-            }else if(client.screen instanceof SpellForgeScreen screen)screen.accept(frame);
+            }else if(workbench != null && (frame.type() == SpellForgeProtocol.Type.EDITOR_DATA || frame.type() == SpellForgeProtocol.Type.SAVE_RESULT
+                    || frame.type() == SpellForgeProtocol.Type.VALIDATE_RESULT || frame.type() == SpellForgeProtocol.Type.CONFLICT))workbench.accept(frame);
+            else if(client.screen instanceof SpellForgeScreen screen)screen.accept(frame);
             else if(client.screen instanceof ArcCoreScreen screen)screen.accept(frame);
             else if(client.screen instanceof ArcCodeEditorScreen screen)screen.accept(frame);
             else if(client.screen instanceof SpellLibraryScreen screen)screen.accept(frame);
             else if(client.screen instanceof ForgeLibraryScreen screen)screen.accept(frame);
             else if(client.screen instanceof ForgeEquipmentScreen screen)screen.accept(frame);
+            else if(workbench != null && workbench.playing())workbench.accept(frame);
         }catch(Exception ignored){}
     }
     static void send(SpellForgeProtocol.Frame frame){if(ClientPlayNetworking.canSend(BridgePayload.TYPE))ClientPlayNetworking.send(new BridgePayload(SpellForgeProtocol.encode(frame)));}
     static String json(Object object){return GSON.toJson(object);}
     static <T> T fromJson(String json,Class<T> type){return GSON.fromJson(json,type);}
     static Gson gson(){return GSON;}
+    static void keepWorkbench(SpellForgeScreen screen) { workbench = screen; }
+    static boolean isWorkbenchKey(net.minecraft.client.input.KeyEvent event) { return workbenchKey != null && workbenchKey.matches(event); }
+    static void toggleWorkbench() {
+        Minecraft client = Minecraft.getInstance();
+        if (client.player == null || System.currentTimeMillis() - lastWorkbenchToggle < 250) return;
+        lastWorkbenchToggle = System.currentTimeMillis();
+        if (client.screen instanceof SpellForgeScreen screen) { screen.enterPlay(); return; }
+        if (client.screen != null) return;
+        if (workbench != null) workbench.resumeEditing();
+        else if (!sessionToken.isBlank()) send(new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.CIRCUIT_LIBRARY_REQ, UUID.randomUUID(), sessionToken, null, 0, ""));
+    }
     static boolean radialKeyDown(){
         if(radialKey == null || radialKey.isUnbound())return false;
         var key=InputConstants.getKey(radialKey.saveString());

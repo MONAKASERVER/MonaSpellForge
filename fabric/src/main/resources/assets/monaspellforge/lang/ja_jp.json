@@ -6,5 +6,7 @@
   "monaspellforge.redo": "やり直す",
   "monaspellforge.close": "閉じる",
   "key.category.monaspellforge.controls": "MonaSpellForge",
-  "key.monaspellforge.radial_select": "魔術選択リング"
+  "key.monaspellforge.radial_select": "魔術選択リング",
+  "key.monaspellforge.workbench": "工房の操作 / プレイ切り替え",
+  "key.monaspellforge.workspace_hud": "ピン留めウィンドウの表示切り替え"
 }

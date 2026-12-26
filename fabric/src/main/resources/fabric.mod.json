@@ -7,6 +7,7 @@
   "authors": ["MONAKA SERVER"],
   "environment": "client",
   "entrypoints": {"client": ["net.monacraft.spellforge.fabric.MonaSpellForgeClient"]},
+  "suggests": {"vivecraft": "*"},
   "depends": {
     "fabricloader": ">=0.19.4",
     "minecraft": "26.1.2",

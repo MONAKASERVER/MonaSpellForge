@@ -1,4 +1,4 @@
-plugins { id("fabric-loom") version "1.18.2" }
+plugins { id("net.fabricmc.fabric-loom") version "1.18.2" }
 
 base { archivesName.set("MonaSpellForge-Fabric-${property("minecraft_version")}") }
 java {
@@ -8,7 +8,6 @@ java {
 
 dependencies {
     minecraft("com.mojang:minecraft:${property("minecraft_version")}")
-    mappings("net.fabricmc:yarn:1.21.11+build.6:v2")
     implementation("net.fabricmc:fabric-loader:${property("loader_version")}")
     implementation("net.fabricmc.fabric-api:fabric-api:${property("fabric_api_version")}")
     implementation(project(":shared"))
@@ -18,9 +17,28 @@ dependencies {
     testImplementation(platform("org.junit:junit-bom:5.13.4"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    if (project.hasProperty("workspacePreview")) {
+        // Fabric Loader 0.19.4's launch libraries (from the official loader profile).
+        listOf("asm", "asm-analysis", "asm-commons", "asm-tree", "asm-util").forEach {
+            runtimeOnly("org.ow2.asm:$it:9.10.1")
+        }
+        runtimeOnly("net.fabricmc:sponge-mixin:0.17.4+mixin.0.8.7")
+    }
 }
 
 tasks.processResources {
     inputs.property("version", project.version)
     filesMatching("fabric.mod.json") { expand("version" to project.version) }
+}
+
+loom {
+    runs {
+        named("client") {
+            if (project.hasProperty("workspacePreview")) {
+                vmArg("-Dmonaspellforge.preview=true")
+                vmArg("-Xmx1G")
+                programArgs("--width", "1280", "--height", "800")
+            }
+        }
+    }
 }

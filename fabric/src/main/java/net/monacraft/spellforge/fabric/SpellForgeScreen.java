@@ -5,6 +5,8 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.monacraft.spellforge.fabric.WorkbenchWindows.Panel;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
@@ -90,6 +92,11 @@ public final class SpellForgeScreen extends Screen {
     private final Deque<Circuit> undo = new ArrayDeque<>();
     private final Deque<Circuit> redo = new ArrayDeque<>();
 
+    private WorkbenchWindows windows;
+    private final Map<Panel, List<AbstractWidget>> windowWidgets = new java.util.EnumMap<>(Panel.class);
+    private final List<AbstractWidget> dockWidgets = new ArrayList<>();
+    private boolean playing;
+    private boolean initialViewFitted;
     private Circuit circuit;
     private String savedSnapshot;
     private CompilationResult validation;
@@ -136,44 +143,90 @@ public final class SpellForgeScreen extends Screen {
 
     @Override
     protected void init() {
-        int nameWidth = Math.min(340, panelWidth() - 180);
-        nameBox = new EditBox(font, panelLeft() + 64, panelTop() + 8, nameWidth, 18, Component.literal("魔術名"));
-        nameBox.setHint(Component.literal("魔術名を入力"));
-        nameBox.setMaxLength(64);
-        nameBox.setValue(circuit.name());
-        nameBox.setResponder(this::updateCircuitName);
-        addRenderableWidget(nameBox);
-
-        Rect paletteArea = paletteRect();
-        searchBox = new EditBox(font, paletteArea.x + 8, paletteArea.y + 29,
-                paletteArea.width - 16, 18, Component.literal("欠片検索"));
-        searchBox.setHint(Component.literal("名前・属性・機能から検索"));
-        searchBox.setMaxLength(64);
-        searchBox.setValue(searchQuery);
-        searchBox.setResponder(value -> {
-            searchQuery = value;
-            paletteScroll = 0;
-        });
-        addRenderableWidget(searchBox);
-
-        int buttonWidth = (panelWidth() - 56) / 9;
-        int x = panelLeft() + 12, y = panelTop() + 36;
-        toolbar("元に戻す", x + (buttonWidth + 4) * 0, y, buttonWidth, this::undo);
-        toolbar("やり直す", x + (buttonWidth + 4) * 1, y, buttonWidth, this::redo);
-        toolbar("検証", x + (buttonWidth + 4) * 2, y, buttonWidth, () -> send(SpellForgeProtocol.Type.VALIDATE_REQ));
-        toolbar("保存", x + (buttonWidth + 4) * 3, y, buttonWidth, () -> send(SpellForgeProtocol.Type.SAVE_REQ));
-        toolbar(".arc出力", x + (buttonWidth + 4) * 4, y, buttonWidth, this::exportArc);
-        toolbar(".arc読込", x + (buttonWidth + 4) * 5, y, buttonWidth, this::importArc);
-        toolbar("中央へ", x + (buttonWidth + 4) * 6, y, buttonWidth, () -> { panX = 0; panY = 0; zoom = 1.0; });
-        toolbar("装備管理", x + (buttonWidth + 4) * 7, y, buttonWidth, () -> minecraft.setScreen(new ForgeEquipmentScreen(this, token)));
-        toolbar("一覧へ", x + (buttonWidth + 4) * 8, y, buttonWidth, this::returnToLibrary);
-        if (operatorMode) createOperatorManaBox();
+        boolean vr = VivecraftCompat.active();
+        if (windows == null || windows.vr() != vr) {
+            if (windows != null) WorkbenchPreferences.save(windows);
+            windows = new WorkbenchWindows(width, height, vr); WorkbenchPreferences.load(windows);
+        } else windows.viewport(width, height);
+        windowWidgets.clear(); dockWidgets.clear(); nameBox = null; searchBox = null; operatorManaBox = null;
+        int dockWidth = Math.max(24, (width - 16 - 6 * 4) / 7), dx = 8;
+        for (Panel panel : Panel.values()) {
+            String label = (windows.window(panel).visible ? "● " : "") + panel.title;
+            dockButton(label, dx, dockWidth, () -> { windows.toggle(panel); persistLayout(); rebuildWidgets(); }); dx += dockWidth + 4;
+        }
+        dockButton("プレイ", dx, dockWidth, this::enterPlay); dx += dockWidth + 4;
+        dockButton("整列", dx, dockWidth, () -> { windows.reset(); persistLayout(); rebuildWidgets(); });
+        Rect controls = panelContent(Panel.CONTROLS);
+        if (expanded(Panel.CONTROLS)) {
+            nameBox = new EditBox(font, controls.x + 43, controls.y + 5, Math.max(70, controls.width - 51), vr ? 24 : 20, Component.literal("魔術名"));
+            nameBox.setHint(Component.literal("魔術名を入力")); nameBox.setMaxLength(64); nameBox.setValue(circuit.name());
+            nameBox.setResponder(this::updateCircuitName); windowWidget(Panel.CONTROLS, nameBox);
+            String[] labels = {"元に戻す", "やり直す", "検証", "保存", ".arc出力", ".arc読込", "中央へ", "装備管理", "一覧へ"};
+            Runnable[] actions = {this::undo, this::redo, () -> send(SpellForgeProtocol.Type.VALIDATE_REQ), () -> send(SpellForgeProtocol.Type.SAVE_REQ),
+                    this::exportArc, this::importArc, this::fitCanvas,
+                    () -> minecraft.setScreen(new ForgeEquipmentScreen(this, token)), this::returnToLibrary};
+            int columns = vr ? 3 : Math.max(3, Math.min(6, (controls.width - 12) / 70));
+            int buttonWidth = (controls.width - 12 - (columns - 1) * 4) / columns;
+            int step = vr ? 30 : 24;
+            for (int i = 0; i < labels.length; i++) windowButton(Panel.CONTROLS, labels[i], controls.x + 6 + (buttonWidth + 4) * (i % columns),
+                    controls.y + (vr ? 35 : 31) + (i / columns) * step, buttonWidth, actions[i]);
+        }
+        if (expanded(Panel.PALETTE)) {
+            Rect area = paletteRect();
+            searchBox = new EditBox(font, area.x + 7, area.y + 6, area.width - 14, vr ? 24 : 20, Component.literal("欠片検索"));
+            searchBox.setHint(Component.literal("名前・属性・機能で検索")); searchBox.setMaxLength(64); searchBox.setValue(searchQuery);
+            searchBox.setResponder(value -> { searchQuery = value; paletteScroll = 0; }); windowWidget(Panel.PALETTE, searchBox);
+        }
+        if (expanded(Panel.INSPECTOR)) {
+            Rect area = panelContent(Panel.INSPECTOR);
+            if (operatorMode) createOperatorManaBox();
+            int by = area.y + (operatorMode ? 76 : 47), bw = (area.width - 20) / 2;
+            windowButton(Panel.INSPECTOR, "複製", area.x + 6, by, bw, () -> duplicateNode(selectedNodeId));
+            windowButton(Panel.INSPECTOR, "収納", area.x + 12 + bw, by, bw, () -> stowNode(selectedNodeId));
+            windowButton(Panel.INSPECTOR, "演算核を編集", area.x + 6, by + (vr ? 32 : 26), area.width - 12, () -> openCoreInMod(selectedNodeId));
+        }
+        if (!initialViewFitted) { fitCanvas(); initialViewFitted = true; }
     }
-
-    private void toolbar(String label, int x, int y, int w, Runnable action) {
-        var button = Button.builder(Component.literal(ForgeTheme.fit(font, label, w - 6)), b -> action.run()).bounds(x, y, w, 20).build();
+    private void fitCanvas() {
+        if (circuit.nodes().isEmpty()) { panX = 0; panY = 0; zoom = 1; return; }
+        Rect canvas = canvasRect();
+        double minX = circuit.nodes().stream().mapToDouble(n -> (n.uiX() - 2) * WORLD_UNIT).min().orElse(0);
+        double minY = circuit.nodes().stream().mapToDouble(n -> (n.uiY() - 2) * WORLD_UNIT).min().orElse(0);
+        double maxX = circuit.nodes().stream().mapToDouble(n -> (n.uiX() - 2) * WORLD_UNIT + NODE_WIDTH).max().orElse(NODE_WIDTH);
+        double maxY = circuit.nodes().stream().mapToDouble(n -> (n.uiY() - 2) * WORLD_UNIT + NODE_HEIGHT).max().orElse(NODE_HEIGHT);
+        zoom = clamp(Math.min((canvas.width - 32.0) / Math.max(1, maxX - minX), (canvas.height - 32.0) / Math.max(1, maxY - minY)), 0.15, 1.55);
+        panX = (int)Math.round(-(minX + maxX) / 2 * zoom); panY = (int)Math.round(-(minY + maxY) / 2 * zoom);
+    }
+    WorkbenchWindows previewWindows() { return windows; }
+    private boolean expanded(Panel panel) { var w = windows.window(panel); return w.visible && !w.collapsed; }
+    private <T extends AbstractWidget> T windowWidget(Panel panel, T widget) {
+        windowWidgets.computeIfAbsent(panel, ignored -> new ArrayList<>()).add(widget); return addRenderableWidget(widget);
+    }
+    private void windowButton(Panel panel, String label, int x, int y, int w, Runnable action) {
+        var button = Button.builder(Component.literal(ForgeTheme.fit(font, label, w - 6)), b -> action.run()).bounds(x, y, w, windows.vr() ? 26 : 20).build();
+        button.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(label))); windowWidget(panel, button);
+    }
+    private void dockButton(String label, int x, int w, Runnable action) {
+        var button = Button.builder(Component.literal(ForgeTheme.fit(font, label, w - 6)), b -> action.run()).bounds(x, 3, w, 24).build();
         button.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(label)));
-        addRenderableWidget(button);
+        dockWidgets.add(button); addRenderableWidget(button);
+    }
+    private void persistLayout() { if (windows != null) WorkbenchPreferences.save(windows); }
+    void enterPlay() {
+        if (dragStartCircuit != null && !dragStartCircuit.equals(circuit)) { undo.push(dragStartCircuit); redo.clear(); refreshValidation(); }
+        draggingNode = null; dragStartCircuit = null; draggingPort = null; draggingFragment = null; panning = false; contextMenu = null;
+        windows.release(); clearFocus(); persistLayout(); playing = true; MonaSpellForgeClient.keepWorkbench(this); minecraft.setScreen(null);
+    }
+    void resumeEditing() { playing = false; minecraft.setScreen(this); }
+    boolean playing() { return playing; }
+    @Override public void removed() { persistLayout(); }
+    @Override public void tick() { if (windows != null && windows.vr() != VivecraftCompat.active()) rebuildWidgets(); }
+    void renderPinnedHud(GuiGraphicsExtractor graphics, float delta) {
+        if (!playing || windows == null) return;
+        if (windows.vr() != VivecraftCompat.active()) rebuildWidgets();
+        int sw = minecraft.getWindow().getGuiScaledWidth(), sh = minecraft.getWindow().getGuiScaledHeight();
+        if (width != sw || height != sh) resize(sw, sh);
+        renderWorkspace(graphics, -10000, -10000, delta, true);
     }
     private void returnToLibrary() {
         leave(() -> MonaSpellForgeClient.send(new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.CIRCUIT_LIBRARY_REQ, UUID.randomUUID(), token, null, 0, "")));
@@ -270,19 +323,18 @@ public final class SpellForgeScreen extends Screen {
                     .toList();
             status = Component.literal(operatorMode ? "OPモード: 全欠片を使用できます" : palette.size() + "個の所持欠片を読み込みました");
             statusColor = CONNECTED;
-            if (operatorMode && operatorManaBox == null) createOperatorManaBox();
+            rebuildWidgets();
         } catch (RuntimeException error) {
             setError("所持欠片の一覧を読み込めませんでした");
         }
     }
 
     private void createOperatorManaBox() {
-        Rect area = paletteRect();
-        operatorManaBox = new EditBox(font, area.x + 8, area.y + 73, area.width - 16, 18, Component.literal("消費魔力"));
-        operatorManaBox.setHint(Component.literal("選択ノードの魔力 0～8192"));
-        operatorManaBox.setMaxLength(4);
-        operatorManaBox.setResponder(this::applyOperatorMana);
-        addRenderableWidget(operatorManaBox);
+        Rect area = panelContent(Panel.INSPECTOR);
+        operatorManaBox = new EditBox(font, area.x + 6, area.y + 48, area.width - 12, windows.vr() ? 24 : 20, Component.literal("消費魔力"));
+        operatorManaBox.setHint(Component.literal("消費魔力 0～8192")); operatorManaBox.setMaxLength(4);
+        if (selectedNodeId != null && node(selectedNodeId) != null) operatorManaBox.setValue(node(selectedNodeId).parameters().getOrDefault("operator_mana_cost", ""));
+        operatorManaBox.setResponder(this::applyOperatorMana); windowWidget(Panel.INSPECTOR, operatorManaBox);
     }
 
     private void applyOperatorMana(String value) {
@@ -495,30 +547,90 @@ public final class SpellForgeScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
-        graphics.fill(0, 0, width, height, BACKDROP);
-        int left = panelLeft();
-        int top = panelTop();
-        drawMinecraftPanel(graphics, left, top, panelWidth(), panelHeight(), PANEL_FACE);
-        drawHeader(graphics, left, top, panelWidth());
-
-        Rect canvas = canvasRect();
-        Rect paletteArea = paletteRect();
-        drawCanvas(graphics, canvas, mouseX, mouseY);
-        drawPalette(graphics, paletteArea, mouseX, mouseY);
-        drawFooter(graphics, left, top, panelWidth(), panelHeight());
-        if (contextMenu != null) drawContextMenu(graphics, contextMenu, mouseX, mouseY);
-        drawHoverDetails(graphics, canvas, paletteArea, mouseX, mouseY);
-
-        super.extractRenderState(graphics, mouseX, mouseY, delta);
+        renderWorkspace(graphics, mouseX, mouseY, delta, false);
+    }
+    private void renderWorkspace(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta, boolean hud) {
+        Panel hovered = hud ? null : windows.hit(mouseX, mouseY);
+        for (Panel panel : windows.order()) {
+            var window = windows.window(panel);
+            if (!window.visible || hud && !window.pinned) continue;
+            graphics.nextStratum();
+            WorkbenchWindows.Box frame = window.frame();
+            ForgeTheme.panel(graphics, frame.x(), frame.y(), frame.width(), frame.height());
+            graphics.fill(frame.x() + 1, frame.y() + 1, frame.right() - 1, frame.y() + windows.titleHeight(),
+                    hovered == panel ? 0xF53C535B : 0xEC25343D);
+            String title = panel == Panel.CANVAS ? circuit.name() : panel == Panel.PALETTE && operatorMode ? "全欠片 / OP" : panel.title;
+            textAt(graphics, Component.literal(fit(title, frame.width() - 82)), frame.x() + 7, frame.y() + 7, ForgeTheme.TEXT, false);
+            int cell = windows.vr() ? 22 : 18;
+            int buttonsX = frame.right() - cell * 3 - 4;
+            for (int i = 0; i < 3; i++) {
+                String symbol = i == 0 ? "留" : i == 1 ? window.collapsed ? "+" : "-" : "x";
+                int color = i == 0 && window.pinned ? ForgeTheme.ACCENT : ForgeTheme.MUTED;
+                textAt(graphics, Component.literal(symbol), buttonsX + i * cell + 5, frame.y() + 7, color, false);
+            }
+            if (window.collapsed) continue;
+            Rect content = panelContent(panel);
+            graphics.enableScissor(content.x, content.y, content.right(), content.bottom());
+            int mx = hovered == panel ? mouseX : -10000, my = hovered == panel ? mouseY : -10000;
+            switch (panel) {
+                case CANVAS -> drawCanvas(graphics, content, mx, my);
+                case PALETTE -> drawPalette(graphics, content, mx, my);
+                case STATUS -> drawStatusWindow(graphics, content);
+                case INSPECTOR -> drawInspector(graphics, content);
+                case CONTROLS -> textAt(graphics, Component.literal("魔術名"), content.x + 5, content.y + 11, ForgeTheme.MUTED, false);
+            }
+            if (!hud) for (AbstractWidget widget : windowWidgets.getOrDefault(panel, List.of())) widget.extractRenderState(graphics, mx, my, delta);
+            graphics.disableScissor();
+            if (!hud) {
+                int grip = windows.gripSize();
+                graphics.fill(frame.right() - grip, frame.bottom() - 3, frame.right() - 2, frame.bottom() - 1, ForgeTheme.LINE);
+                graphics.fill(frame.right() - 3, frame.bottom() - grip, frame.right() - 1, frame.bottom() - 2, ForgeTheme.LINE);
+            }
+        }
+        if (!hud) {
+            graphics.nextStratum();
+            for (AbstractWidget widget : dockWidgets) widget.extractRenderState(graphics, mouseX, mouseY, delta);
+            if (contextMenu != null) drawContextMenu(graphics, contextMenu, mouseX, mouseY);
+            if (hovered == Panel.CANVAS || hovered == Panel.PALETTE) drawHoverDetails(graphics, canvasRect(), paletteRect(), mouseX, mouseY);
+            if (draggingFragment != null && hovered != Panel.CANVAS) drawNodePreview(graphics, draggingFragment, definition(draggingFragment.fragmentId()),
+                    mouseX - scaledNodeWidth() / 2, mouseY - scaledNodeHeight() / 2);
+            if (hovered != null && contextMenu == null && !windows.captured()) {
+                var window = windows.window(hovered); int cell = windows.vr() ? 22 : 18;
+                int start = window.x + window.width - cell * 3 - 4;
+                if (mouseY < window.y + windows.titleHeight() && mouseX >= start) {
+                    int control = (mouseX - start) / cell;
+                    String hint = control == 0 ? window.pinned ? "ピン留めを解除" : "プレイ中のHUDに表示" : control == 1 ? "折りたたみ / 展開" : "閉じる（上のボタンで再表示）";
+                    drawTooltip(graphics, mouseX, mouseY, "ウィンドウ操作", List.of(hint, "タイトルをドラッグ: 移動 / 右下: サイズ変更"), ForgeTheme.ACCENT);
+                }
+            }
+        }
+    }
+    private void drawStatusWindow(GuiGraphicsExtractor graphics, Rect area) {
+        SpellMetrics.CombatMetrics metrics = validation != null && validation.valid() ? SpellMetrics.calculate(validation.spell()) : null;
+        String[] values = metrics == null ? new String[]{"攻撃力 --", "DPS --", "連射 --", "MP --"} : new String[]{
+                "攻撃力 " + decimal(metrics.attackPower()), "DPS " + decimal(metrics.dps()), "連射 " + decimal(metrics.fireRate()) + "/秒", "消費MP " + (int)Math.ceil(metrics.manaCost())};
+        int cellWidth = (area.width - 12) / 2;
+        for (int i = 0; i < values.length; i++) textAt(graphics, Component.literal(fit(values[i], cellWidth - 4)),
+                area.x + 6 + (i % 2) * cellWidth, area.y + 7 + (i / 2) * 17, ForgeTheme.TEXT, false);
+        textAt(graphics, Component.literal(fit(status.getString(), area.width - 12)), area.x + 6, area.y + 45, statusColor, false);
+        textAt(graphics, Component.literal(fit("ノード " + circuit.nodes().size() + " / 配線 " + circuit.edges().size() + " / " + Math.round(zoom * 100) + "%", area.width - 12)), area.x + 6, area.y + 62, ForgeTheme.MUTED, false);
+    }
+    private void drawInspector(GuiGraphicsExtractor graphics, Rect area) {
+        CircuitNode selected = selectedNodeId == null ? null : node(selectedNodeId);
+        textAt(graphics, Component.literal(fit(selected == null ? "ノードを選択してください" : FragmentPresentation.get(selected.fragmentId()).plainName(), area.width - 12)), area.x + 6, area.y + 8, ForgeTheme.ACCENT, false);
+        String detail = selected == null ? "配線はポートからポートへ接続" : "Lv." + selected.level() + " / " + selected.fragmentId();
+        textAt(graphics, Component.literal(fit(detail, area.width - 12)), area.x + 6, area.y + 25, ForgeTheme.MUTED, false);
     }
 
-    private void drawHeader(GuiGraphicsExtractor graphics, int left, int top, int panelWidth) {
-        graphics.fill(left + 2, top + 2, left + panelWidth - 2, top + 32, ForgeTheme.INSET);
-        graphics.text(font, Component.literal("魔術名"), left + 12, top + 12, TEXT_PRIMARY, false);
-        int labelWidth = font.width("接続中");
-        int labelX = left + panelWidth - labelWidth - 12;
-        drawPort(graphics, labelX - 10, top + 16, CONNECTED, false);
-        graphics.text(font, Component.literal("接続中"), labelX, top + 12, CONNECTED, false);
+    private void textAt(GuiGraphicsExtractor graphics, Component text, int x, int y, int color, boolean shadow) {
+        graphics.pose().pushMatrix(); graphics.pose().translate(x, y);
+        graphics.text(font, text, 0, 0, color, shadow); graphics.pose().popMatrix();
+    }
+    private void textAt(GuiGraphicsExtractor graphics, String text, int x, int y, int color, boolean shadow) {
+        textAt(graphics, Component.literal(text), x, y, color, shadow);
+    }
+    private void centeredAt(GuiGraphicsExtractor graphics, Component text, int x, int y, int color) {
+        textAt(graphics, text, x - font.width(text) / 2, y, color, true);
     }
 
     private void drawCanvas(GuiGraphicsExtractor graphics, Rect canvas, int mouseX, int mouseY) {
@@ -536,8 +648,8 @@ public final class SpellForgeScreen extends Screen {
             int centerX = canvas.x + canvas.width / 2;
             int centerY = canvas.y + canvas.height / 2;
             drawMinecraftPanel(graphics, centerX - 114, centerY - 31, 228, 62, 0xFF242B35);
-            graphics.centeredText(font, Component.literal("左の欠片をドラッグして配置"), centerX, centerY - 14, TEXT_PRIMARY);
-            graphics.centeredText(font, Component.literal("好きなマスへ配置してください"), centerX, centerY + 4, TEXT_MUTED);
+            centeredAt(graphics, Component.literal("欠片ウィンドウからドラッグして配置"), centerX, centerY - 14, TEXT_PRIMARY);
+            centeredAt(graphics, Component.literal("好きなマスへ配置してください"), centerX, centerY + 4, TEXT_MUTED);
         }
 
         Map<UUID, NodeBox> boxes = layoutNodes(canvas);
@@ -562,9 +674,6 @@ public final class SpellForgeScreen extends Screen {
 
     private void drawPalette(GuiGraphicsExtractor graphics, Rect area, int mouseX, int mouseY) {
         drawMinecraftPanel(graphics, area.x, area.y, area.width, area.height, 0xFF222A34);
-        graphics.text(font, Component.literal(operatorMode ? "全欠片 / OP" : "欠片ライブラリ"), area.x + 9, area.y + 10, TEXT_PRIMARY, false);
-        if (operatorMode) graphics.text(font, Component.literal(selectedNodeId == null ? "ノードを選択して魔力を指定" : "選択ノードの消費魔力 0～8192"),
-                area.x + 9, area.y + 61, TEXT_MUTED, false);
         drawCategoryTabs(graphics, area, mouseX, mouseY);
         List<PaletteGroup> filtered = filteredPalette();
         int listTop = paletteListTop(area);
@@ -590,26 +699,28 @@ public final class SpellForgeScreen extends Screen {
             graphics.fill(area.x + 6, rowY, area.x + 9, rowY + 32, accent);
             FragmentPresentation.Entry presentation = FragmentPresentation.get(fragment.fragmentId());
             String amount = "×" + group.fragments().size();
-            graphics.text(font, fit(presentation.plainName(), area.width - 42 - font.width(amount)), area.x + 14, rowY + 6,
+            textAt(graphics, fit(presentation.plainName(), area.width - 42 - font.width(amount)), area.x + 14, rowY + 6,
                     placed ? 0xFF808993 : TEXT_PRIMARY, false);
-            graphics.text(font, Component.literal(amount), area.right() - 12 - font.width(amount), rowY + 6,
+            textAt(graphics, Component.literal(amount), area.right() - 12 - font.width(amount), rowY + 6,
                     placed ? 0xFF808993 : TEXT_PRIMARY, false);
             String detail = "Lv." + fragment.level() + " ・ " + FragmentPresentation.categoryName(definition(fragment.fragmentId()).category())
                     + " ・ " + definition(fragment.fragmentId()).rarity();
-            graphics.text(font, fit(detail, area.width - 67), area.x + 14, rowY + 19, TEXT_MUTED, false);
+            textAt(graphics, fit(detail, area.width - 67), area.x + 14, rowY + 19, TEXT_MUTED, false);
             if (placedCount > 0) {
                 String placement = placedCount + "/" + group.fragments().size();
-                graphics.text(font, Component.literal(placement), area.right() - 12 - font.width(placement), rowY + 19,
+                textAt(graphics, Component.literal(placement), area.right() - 12 - font.width(placement), rowY + 19,
                         placed ? 0xFF6FCA9B : 0xFFFFD36A, false);
             }
         }
 
         if (filtered.isEmpty()) {
-            graphics.centeredText(font, Component.literal(palette.isEmpty() ? "所持欠片がありません" : "検索結果なし"),
+            centeredAt(graphics, Component.literal(palette.isEmpty() ? "所持欠片がありません" : "検索結果なし"),
                     area.x + area.width / 2, listTop + 18, TEXT_MUTED);
         }
         String page = filtered.isEmpty() ? "0 / 0" : (paletteScroll + 1) + "-" + Math.min(filtered.size(), paletteScroll + visible) + " / " + filtered.size();
-        graphics.centeredText(font, Component.literal(page), area.x + area.width / 2, area.bottom() - 13, TEXT_MUTED);
+        centeredAt(graphics, Component.literal(page), area.x + area.width / 2, area.bottom() - 13, TEXT_MUTED);
+        textAt(graphics, Component.literal("<"), area.x + 10, area.bottom() - 13, TEXT_PRIMARY, false);
+        textAt(graphics, Component.literal(">"), area.right() - 16, area.bottom() - 13, TEXT_PRIMARY, false);
     }
 
     private void drawCategoryTabs(GuiGraphicsExtractor graphics, Rect area, int mouseX, int mouseY) {
@@ -617,13 +728,13 @@ public final class SpellForgeScreen extends Screen {
         int gap = 2;
         int tabWidth = (area.width - 12 - gap * (tabs.length - 1)) / tabs.length;
         int x = area.x + 6;
-        int y = area.y + (operatorMode ? 94 : 51);
+        int y = area.y + (windows.vr() ? 37 : 32);
         for (CategoryTab tab : tabs) {
             boolean selected = tab.category == categoryFilter;
             boolean hovered = mouseX >= x && mouseX < x + tabWidth && mouseY >= y && mouseY < y + 18;
             int accent = tab.category == null ? 0xFF607080 : categoryColor(tab.category);
             graphics.fill(x, y, x + tabWidth, y + 18, selected ? accent : hovered ? 0xFF46515F : 0xFF303A46);
-            graphics.centeredText(font, Component.literal(fit(tab.label, tabWidth - 2)), x + tabWidth / 2, y + 5,
+            centeredAt(graphics, Component.literal(fit(tab.label, tabWidth - 2)), x + tabWidth / 2, y + 5,
                     selected ? 0xFFFFFFFF : TEXT_MUTED);
             x += tabWidth + gap;
         }
@@ -648,18 +759,18 @@ public final class SpellForgeScreen extends Screen {
             metricsText = "攻撃力: --  |  DPS: --  |  連射力: --  |  消費魔力: --";
             metricsColor = TEXT_MUTED;
         }
-        graphics.centeredText(font, Component.literal(fit(metricsText, statusWidth - 16)),
+        centeredAt(graphics, Component.literal(fit(metricsText, statusWidth - 16)),
                 statusX + statusWidth / 2, metricsY + 7, metricsColor);
 
         int statusY = metricsY + 25;
-        graphics.text(font, Component.literal(fit(status.getString(), statusWidth - 14)), statusX + 8, statusY + 3, statusColor, false);
+        textAt(graphics, Component.literal(fit(status.getString(), statusWidth - 14)), statusX + 8, statusY + 3, statusColor, false);
         CircuitNode selected = circuit.nodes().stream().filter(n -> n.nodeId().equals(selectedNodeId)).findFirst().orElse(null);
         String selection = selected == null ? "欠片をドラッグ / ポート同士を接続 / 右クリックで操作" :
                 FragmentPresentation.get(selected.fragmentId()).plainName() + " Lv." + selected.level() + " / 右クリック: 複製・収納・詳細設定";
-        graphics.text(font, Component.literal(fit(selection, statusWidth - 14)), statusX + 8, statusY + 19, ForgeTheme.ACCENT, false);
+        textAt(graphics, Component.literal(fit(selection, statusWidth - 14)), statusX + 8, statusY + 19, ForgeTheme.ACCENT, false);
         String count = "ノード " + circuit.nodes().size() + (operatorMode ? "" : "/25") + " ・ 配線 " + circuit.edges().size()
                 + " ・ " + Math.round(zoom * 100) + "% / ホイール: 拡大縮小 / 中ドラッグ: 移動";
-        graphics.text(font, Component.literal(fit(count, statusWidth - 14)), statusX + 8, statusY + 35, ForgeTheme.MUTED, false);
+        textAt(graphics, Component.literal(fit(count, statusWidth - 14)), statusX + 8, statusY + 35, ForgeTheme.MUTED, false);
     }
 
     private void drawNode(GuiGraphicsExtractor graphics, CircuitNode node, NodeBox box, int mouseX, int mouseY) {
@@ -675,14 +786,14 @@ public final class SpellForgeScreen extends Screen {
         graphics.fill(0, 0, NODE_WIDTH, NODE_HEIGHT, hovered ? 0xFFF2F2F2 : 0xFF66717E);
         graphics.fill(2, 2, NODE_WIDTH - 2, NODE_HEIGHT - 2, 0xFF283240);
         graphics.fill(2, 2, NODE_WIDTH - 2, 23, accent);
-        graphics.text(font, fit(presentation.plainName(), NODE_WIDTH - 14), 7, 8, TEXT_PRIMARY, true);
-        graphics.text(font, Component.literal(FragmentPresentation.categoryName(definition.category())),
+        textAt(graphics, fit(presentation.plainName(), NODE_WIDTH - 14), 7, 8, TEXT_PRIMARY, true);
+        textAt(graphics, Component.literal(FragmentPresentation.categoryName(definition.category())),
                 8, 31, 0xFFD7DFE8, false);
         LevelParameters parameters = definition.levels().get(node.level());
         String manaText = node.parameters().getOrDefault("operator_mana_cost", Integer.toString((int) Math.ceil(parameters.manaCost())));
-        graphics.text(font, Component.literal("Lv." + node.level() + "  MP " + manaText),
+        textAt(graphics, Component.literal("Lv." + node.level() + "  MP " + manaText),
                 8, 48, TEXT_MUTED, false);
-        if (invalid) graphics.text(font, Component.literal("!"), NODE_WIDTH - 12, 31, STATUS_ERROR, true);
+        if (invalid) textAt(graphics, Component.literal("!"), NODE_WIDTH - 12, 31, STATUS_ERROR, true);
         graphics.pose().popMatrix();
 
         for (PortHit port : portsFor(node, box)) {
@@ -699,9 +810,9 @@ public final class SpellForgeScreen extends Screen {
         graphics.fill(0, 0, NODE_WIDTH, NODE_HEIGHT, 0xE0EEF3F8);
         graphics.fill(2, 2, NODE_WIDTH - 2, NODE_HEIGHT - 2, 0xE0283240);
         graphics.fill(2, 2, NODE_WIDTH - 2, 23, accent);
-        graphics.text(font, fit(FragmentPresentation.get(fragment.fragmentId()).plainName(), NODE_WIDTH - 14),
+        textAt(graphics, fit(FragmentPresentation.get(fragment.fragmentId()).plainName(), NODE_WIDTH - 14),
                 7, 8, TEXT_PRIMARY, true);
-        graphics.text(font, Component.literal("Lv." + fragment.level()), 8, 36, TEXT_MUTED, false);
+        textAt(graphics, Component.literal("Lv." + fragment.level()), 8, 36, TEXT_MUTED, false);
         graphics.pose().popMatrix();
     }
 
@@ -745,8 +856,8 @@ public final class SpellForgeScreen extends Screen {
         if (contextMenu != null || draggingFragment != null || draggingPort != null) return;
         OwnedFragment paletteHover = paletteAt(mouseX, mouseY);
         Map<UUID, NodeBox> boxes = layoutNodes(canvas);
-        CircuitNode nodeHover = nodeAt(mouseX, mouseY, boxes);
-        PortHit portHover = portAt(mouseX, mouseY, boxes);
+        CircuitNode nodeHover = windows.hit(mouseX, mouseY) == Panel.CANVAS ? nodeAt(mouseX, mouseY, boxes) : null;
+        PortHit portHover = windows.hit(mouseX, mouseY) == Panel.CANVAS ? portAt(mouseX, mouseY, boxes) : null;
         if (portHover != null) {
             List<String> lines = List.of(
                     "端子: " + portHover.port.id(),
@@ -790,10 +901,10 @@ public final class SpellForgeScreen extends Screen {
         y = Math.max(6, y);
         drawMinecraftPanel(graphics, x, y, tooltipWidth, tooltipHeight, 0xFF202832);
         graphics.fill(x + 3, y + 3, x + 7, y + tooltipHeight - 3, accent);
-        graphics.text(font, fit(title, tooltipWidth - 24), x + 13, y + 8, TEXT_PRIMARY, true);
+        textAt(graphics, fit(title, tooltipWidth - 24), x + 13, y + 8, TEXT_PRIMARY, true);
         for (int index = 0; index < lines.size(); index++) {
             int color = lines.get(index).startsWith("警告") ? STATUS_ERROR : TEXT_MUTED;
-            graphics.text(font, fit(lines.get(index), tooltipWidth - 24), x + 13, y + 23 + index * 13, color, false);
+            textAt(graphics, fit(lines.get(index), tooltipWidth - 24), x + 13, y + 23 + index * 13, color, false);
         }
     }
 
@@ -812,7 +923,7 @@ public final class SpellForgeScreen extends Screen {
             int rowY = y + 3 + i * 22;
             boolean hover = mouseX >= x + 3 && mouseX <= x + menuWidth - 3 && mouseY >= rowY && mouseY < rowY + 22;
             if (hover) graphics.fill(x + 3, rowY, x + menuWidth - 3, rowY + 22, 0xFF536275);
-            graphics.text(font, Component.literal(labels.get(i)), x + 9, rowY + 7, TEXT_PRIMARY, false);
+            textAt(graphics, Component.literal(labels.get(i)), x + 9, rowY + 7, TEXT_PRIMARY, false);
         }
     }
 
@@ -826,10 +937,51 @@ public final class SpellForgeScreen extends Screen {
             if (button == 0 && handleContextClick(mouseX, mouseY)) return true;
             contextMenu = null;
         }
-        if (super.mouseClicked(event, doubleClick)) return true;
+        for (AbstractWidget widget : dockWidgets) if (widget.mouseClicked(event, doubleClick)) { setFocused(widget); return true; }
+        Panel topWindow = windows.hit(mouseX, mouseY);
+        if (topWindow == null) { clearFocus(); return true; }
+        windows.front(topWindow);
+        var window = windows.window(topWindow);
+        if (mouseY < window.y + windows.titleHeight()) {
+            if (button == 0) {
+                int cell = windows.vr() ? 22 : 18;
+                int start = window.x + window.width - cell * 3 - 4;
+                if (mouseX >= start) {
+                    int action = (mouseX - start) / cell;
+                    if (action == 0) windows.pin(topWindow);
+                    else if (action == 1) windows.collapse(topWindow);
+                    else if (action == 2) windows.toggle(topWindow);
+                    persistLayout(); clearFocus(); rebuildWidgets(); return true;
+                }
+                if (doubleClick) { windows.collapse(topWindow); persistLayout(); rebuildWidgets(); return true; }
+                draggingPort = null;
+                windows.begin(topWindow, mouseX, mouseY); clearFocus(); return true;
+            }
+            return true;
+        }
+        if (button == 0 && windows.begin(topWindow, mouseX, mouseY)) { draggingPort = null; clearFocus(); return true; }
+        if (window.collapsed) return true;
+        for (AbstractWidget widget : windowWidgets.getOrDefault(topWindow, List.of())) {
+            if (widget.mouseClicked(event, doubleClick)) {
+                setFocused(widget); setDragging(button == 0);
+                if (widget instanceof EditBox) VivecraftCompat.focusTextInput();
+                return true;
+            }
+        }
+        clearFocus();
+        if (topWindow != Panel.CANVAS && topWindow != Panel.PALETTE) return true;
+        if (button == 0 && topWindow == Panel.PALETTE && mouseY >= paletteRect().bottom() - 20) {
+            Rect area = paletteRect(); int pageSize = Math.max(1, (area.bottom() - paletteListTop(area) - 22) / 36);
+            if (mouseX < area.x + 32) paletteScroll = Math.max(0, paletteScroll - pageSize);
+            else if (mouseX > area.right() - 32) paletteScroll += pageSize;
+            return true;
+        }
+        if (button == 0 && topWindow == Panel.CANVAS && draggingPort != null && VivecraftCompat.active()) {
+            finishPortDrag(mouseX, mouseY); draggingPort = null; return true;
+        }
 
         Category category = categoryAt(mouseX, mouseY);
-        if (button == 0 && categoryTabRect().contains(mouseX, mouseY)) {
+        if (topWindow == Panel.PALETTE && button == 0 && categoryTabRect().contains(mouseX, mouseY)) {
             categoryFilter = category;
             paletteScroll = 0;
             return true;
@@ -837,11 +989,11 @@ public final class SpellForgeScreen extends Screen {
 
         Rect canvas = canvasRect();
         Map<UUID, NodeBox> boxes = layoutNodes(canvas);
-        if (button == 2 && canvas.contains(mouseX, mouseY)) {
+        if (topWindow == Panel.CANVAS && button == 2 && canvas.contains(mouseX, mouseY)) {
             beginPanning(event);
             return true;
         }
-        if (button == 1) {
+        if (topWindow == Panel.CANVAS && button == 1) {
             CircuitNode node = nodeAt(mouseX, mouseY, boxes);
             if (node == null && canvas.contains(mouseX, mouseY)) {
                 CircuitEdge edge = edgeAt(mouseX, mouseY, boxes);
@@ -855,12 +1007,12 @@ public final class SpellForgeScreen extends Screen {
         }
         if (button != 0) return false;
 
-        PortHit port = portAt(mouseX, mouseY, boxes);
+        PortHit port = topWindow == Panel.CANVAS ? portAt(mouseX, mouseY, boxes) : null;
         if (port != null) {
             draggingPort = new PortDrag(port.nodeId, port.port, port.x, port.y);
             return true;
         }
-        CircuitNode node = nodeAt(mouseX, mouseY, boxes);
+        CircuitNode node = topWindow == Panel.CANVAS ? nodeAt(mouseX, mouseY, boxes) : null;
         if (node != null) {
             selectedNodeId = node.nodeId();
             if (operatorMode) selectOperatorNode(node);
@@ -873,7 +1025,7 @@ public final class SpellForgeScreen extends Screen {
             draggingFragment = fragment;
             return true;
         }
-        if (canvas.contains(mouseX, mouseY)) {
+        if (topWindow == Panel.CANVAS && canvas.contains(mouseX, mouseY)) {
             beginPanning(event);
             return true;
         }
@@ -890,6 +1042,7 @@ public final class SpellForgeScreen extends Screen {
     public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
         int mouseX = (int) event.x();
         int mouseY = (int) event.y();
+        if (windows.drag(mouseX, mouseY)) { rebuildWidgets(); return true; }
         if (panning) {
             panX = (int) clamp(panX + Math.round(event.x() - lastMouseX), -PAN_LIMIT, PAN_LIMIT);
             panY = (int) clamp(panY + Math.round(event.y() - lastMouseY), -PAN_LIMIT, PAN_LIMIT);
@@ -907,21 +1060,24 @@ public final class SpellForgeScreen extends Screen {
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
+        setDragging(false);
         int mouseX = (int) event.x();
         int mouseY = (int) event.y();
+        if (windows.release()) { persistLayout(); return true; }
         boolean handled = false;
         if (panning) {
             panning = false;
             handled = true;
         }
         if (draggingFragment != null) {
-            if (canvasRect().contains(mouseX, mouseY)) addFragment(draggingFragment, mouseX, mouseY);
+            if (expanded(Panel.CANVAS) && windows.hit(mouseX, mouseY) == Panel.CANVAS && canvasRect().contains(mouseX, mouseY)) addFragment(draggingFragment, mouseX, mouseY);
             draggingFragment = null;
             handled = true;
         }
         if (draggingPort != null) {
-            finishPortDrag(mouseX, mouseY);
-            draggingPort = null;
+            PortHit target = expanded(Panel.CANVAS) && windows.hit(mouseX, mouseY) == Panel.CANVAS ? portAt(mouseX, mouseY, layoutNodes(canvasRect())) : null;
+            if (target != null && !target.nodeId.equals(draggingPort.nodeId)) { finishPortDrag(mouseX, mouseY); draggingPort = null; }
+            else if (!VivecraftCompat.active()) draggingPort = null;
             handled = true;
         }
         if (draggingNode != null) {
@@ -940,13 +1096,13 @@ public final class SpellForgeScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontal, double vertical) {
-        if (paletteRect().contains(mouseX, mouseY)) {
+        if (expanded(Panel.PALETTE) && windows.hit(mouseX, mouseY) == Panel.PALETTE && paletteRect().contains(mouseX, mouseY)) {
             int direction = vertical > 0 ? -1 : 1;
             paletteScroll = Math.max(0, paletteScroll + direction);
             return true;
         }
-        if (canvasRect().contains(mouseX, mouseY)) {
-            zoom = clamp(zoom + vertical * 0.08, 0.65, 1.55);
+        if (expanded(Panel.CANVAS) && windows.hit(mouseX, mouseY) == Panel.CANVAS && canvasRect().contains(mouseX, mouseY)) {
+            zoom = clamp(zoom + vertical * 0.08, 0.15, 2.0);
             status = Component.literal("表示倍率 " + Math.round(zoom * 100) + "%");
             statusColor = TEXT_MUTED;
             return true;
@@ -956,7 +1112,8 @@ public final class SpellForgeScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
-        if (nameBox != null && nameBox.isFocused() && event.hasControlDown()
+        if (!(getFocused() instanceof EditBox) && MonaSpellForgeClient.isWorkbenchKey(event)) { MonaSpellForgeClient.toggleWorkbench(); return true; }
+        if (getFocused() instanceof EditBox && event.hasControlDown()
                 && (event.key() == GLFW_KEY_Z || event.key() == GLFW_KEY_Y)) {
             return super.keyPressed(event);
         }
@@ -1082,8 +1239,8 @@ public final class SpellForgeScreen extends Screen {
         contextMenu = null;
         switch (action) {
             case SEARCH -> {
-                searchBox.setFocused(true);
-                setFocused(searchBox);
+                windows.show(Panel.PALETTE); if (windows.window(Panel.PALETTE).collapsed) windows.collapse(Panel.PALETTE); rebuildWidgets();
+                if (searchBox != null) { searchBox.setFocused(true); setFocused(searchBox); VivecraftCompat.focusTextInput(); }
             }
             case STOW -> stowNode(menu.nodeId);
             case DUPLICATE -> duplicateNode(menu.nodeId);
@@ -1095,7 +1252,7 @@ public final class SpellForgeScreen extends Screen {
     }
 
     private void openCoreInVsCode(UUID nodeId) {
-        if (nodeId == null || node(nodeId) == null) {
+        if (nodeId == null || node(nodeId) == null || !node(nodeId).fragmentId().equals("ARCSYS_CORE")) {
             setError("術式演算核が見つかりません");
             return;
         }
@@ -1106,7 +1263,7 @@ public final class SpellForgeScreen extends Screen {
     }
 
     private void openCoreInMod(UUID nodeId) {
-        if (nodeId == null || node(nodeId) == null) {
+        if (nodeId == null || node(nodeId) == null || !node(nodeId).fragmentId().equals("ARCSYS_CORE")) {
             setError("術式演算核が見つかりません");
             return;
         }
@@ -1287,10 +1444,14 @@ public final class SpellForgeScreen extends Screen {
     }
 
     private PortHit portAt(int mouseX, int mouseY, Map<UUID, NodeBox> boxes) {
+        PortHit closest = null; double closestDistance = Double.MAX_VALUE;
         for (CircuitNode node : circuit.nodes()) {
-            for (PortHit port : portsFor(node, boxes.get(node.nodeId()))) if (port.contains(mouseX, mouseY)) return port;
+            for (PortHit port : portsFor(node, boxes.get(node.nodeId()))) {
+                double distance = Math.pow(mouseX - port.x, 2) + Math.pow(mouseY - port.y, 2);
+                if (port.contains(mouseX, mouseY) && distance < closestDistance) { closest = port; closestDistance = distance; }
+            }
         }
-        return null;
+        return closest;
     }
 
     private CircuitNode nodeAt(int mouseX, int mouseY, Map<UUID, NodeBox> boxes) {
@@ -1304,7 +1465,7 @@ public final class SpellForgeScreen extends Screen {
 
     private OwnedFragment paletteAt(int mouseX, int mouseY) {
         Rect area = paletteRect();
-        if (!area.contains(mouseX, mouseY)) return null;
+        if (!area.contains(mouseX, mouseY) || windows.hit(mouseX, mouseY) != Panel.PALETTE || !expanded(Panel.PALETTE) || mouseY < paletteListTop(area) || mouseY >= area.bottom() - 20) return null;
         int row = (mouseY - paletteListTop(area)) / 36;
         if (row < 0) return null;
         List<PaletteGroup> filtered = filteredPalette();
@@ -1346,10 +1507,10 @@ public final class SpellForgeScreen extends Screen {
 
     private Rect categoryTabRect() {
         Rect area = paletteRect();
-        return new Rect(area.x + 6, area.y + (operatorMode ? 94 : 51), area.width - 12, 18);
+        return new Rect(area.x + 6, area.y + (windows.vr() ? 37 : 32), area.width - 12, 18);
     }
 
-    private int paletteListTop(Rect area) { return area.y + (operatorMode ? 118 : 75); }
+    private int paletteListTop(Rect area) { return area.y + (windows.vr() ? 63 : 56); }
 
     private Set<UUID> usedFragmentIds() {
         Set<UUID> used = new LinkedHashSet<>();
@@ -1524,7 +1685,7 @@ public final class SpellForgeScreen extends Screen {
     private static void drawPort(GuiGraphicsExtractor graphics, int centerX, int centerY, int color,
                                  boolean hovered, double scale) {
         int border = hovered ? 0xFFFFFFFF : 0xFFEEF3F8;
-        int outer = Math.max(3, (int) Math.round(4 * scale));
+        int outer = Math.max(VivecraftCompat.active() ? 6 : 3, (int) Math.round(4 * scale));
         int inner = Math.max(2, (int) Math.round(2.5 * scale));
         graphics.fill(centerX - outer + 1, centerY - outer, centerX + outer, centerY + outer + 1, border);
         graphics.fill(centerX - outer, centerY - outer + 1, centerX + outer + 1, centerY + outer, border);
@@ -1552,18 +1713,10 @@ public final class SpellForgeScreen extends Screen {
     private int panelLeft() { return (width - panelWidth()) / 2; }
     private int panelTop() { return (height - panelHeight()) / 2; }
 
-    private Rect canvasRect() {
-        int x = panelLeft() + paletteWidth() + 16;
-        int y = panelTop() + HEADER_HEIGHT;
-        return new Rect(x, y, panelWidth() - paletteWidth() - 24, panelHeight() - HEADER_HEIGHT - FOOTER_HEIGHT);
-    }
+    private Rect panelContent(Panel panel) { var r = windows.window(panel).content(); return new Rect(r.x(), r.y(), r.width(), r.height()); }
+    private Rect canvasRect() { return panelContent(Panel.CANVAS); }
+    private Rect paletteRect() { return panelContent(Panel.PALETTE); }
 
-    private Rect paletteRect() {
-        Rect canvas = canvasRect();
-        return new Rect(panelLeft() + 8, canvas.y, paletteWidth(), canvas.height);
-    }
-
-    private int paletteWidth() { return Math.min(PALETTE_WIDTH, Math.max(142, panelWidth() / 3)); }
     private int scaledNodeWidth() { return Math.max(1, (int) Math.round(NODE_WIDTH * zoom)); }
     private int scaledNodeHeight() { return Math.max(1, (int) Math.round(NODE_HEIGHT * zoom)); }
 
@@ -1577,8 +1730,7 @@ public final class SpellForgeScreen extends Screen {
 
     @Override
     public void onClose() {
-        if (parent instanceof SpellLibraryScreen library) library.requestRefresh();
-        leave(() -> minecraft.setScreen(parent));
+        enterPlay();
     }
 
     @Override
@@ -1616,7 +1768,7 @@ public final class SpellForgeScreen extends Screen {
         }
     }
     private record PortHit(UUID nodeId, PortDefinition port, int x, int y) {
-        boolean contains(int mouseX, int mouseY) { return Math.abs(mouseX - x) <= 7 && Math.abs(mouseY - y) <= 7; }
+        boolean contains(int mouseX, int mouseY) { return Math.abs(mouseX - x) <= (VivecraftCompat.active() ? 12 : 7) && Math.abs(mouseY - y) <= (VivecraftCompat.active() ? 12 : 7); }
     }
     private record PortDrag(UUID nodeId, PortDefinition port, int startX, int startY) { }
     private record ContextMenu(int x, int y, UUID nodeId) { }

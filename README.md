@@ -1,5 +1,7 @@
 # MonaSpellForge
 
+Fabric alpha.24では、回路画面を移動・サイズ変更できる5つのウィンドウへ変更しました。Gで工房操作と通常プレイを切り替え、ピン留め窓はHUDとして残せます。VivecraftのGUIポインターとVRキーボードの任意連携も追加しています（VR実機は未検証）。[可動ウィンドウ・VRの操作ガイド](docs/workspace-and-vr-ja.md)を参照してください。Paper alpha.22と組み合わせて利用できます。
+
 Fabric alpha.23では、GUIスケールや画面の高さによって術式一覧・ページ切替・操作ボタンが重なる問題を修正しています。クライアントのみの表示修正で、Paper alpha.22と組み合わせて使用できます。
 
 ArcSysの包括的な日本語ドキュメント: [ArcSys 2.0 完全Wiki](docs/ARCSYS_COMPLETE_WIKI_JA.md)

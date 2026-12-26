@@ -6,5 +6,7 @@
   "monaspellforge.redo": "Redo",
   "monaspellforge.close": "Close",
   "key.category.monaspellforge.controls": "MonaSpellForge",
-  "key.monaspellforge.radial_select": "Spell selection ring"
+  "key.monaspellforge.radial_select": "Spell selection ring",
+  "key.monaspellforge.workbench": "Toggle workshop interaction / gameplay",
+  "key.monaspellforge.workspace_hud": "Toggle pinned workshop windows"
 }

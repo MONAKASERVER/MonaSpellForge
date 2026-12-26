@@ -25,6 +25,7 @@ final class RadialSpellScreen extends Screen {
     private int selected = -1;
     private boolean ready;
     private boolean sent;
+    private final boolean clickToSelect = VivecraftCompat.active();
 
     RadialSpellScreen(Screen parent, String token) {
         super(Component.literal("魔術選択"));
@@ -34,7 +35,9 @@ final class RadialSpellScreen extends Screen {
 
     @Override public boolean isPauseScreen() { return false; }
     @Override public void tick() {
-        if (!MonaSpellForgeClient.radialKeyDown()) {
+        if (!clickToSelect && !MonaSpellForgeClient.radialKeyDown()) commit();
+    }
+    private void commit() {
             if (ready && selected >= 0 && !sent) {
                 sent = true;
                 JsonObject request = new JsonObject();
@@ -44,7 +47,15 @@ final class RadialSpellScreen extends Screen {
                         UUID.randomUUID(), token, null, 0, request.toString()));
             }
             onClose();
+    }
+    @Override public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
+        if (clickToSelect && event.button() == 0 && ready) {
+            int radius = Math.min(142, Math.max(88, Math.min(width, height) / 3));
+            int index = hoverIndex((int)event.x(), (int)event.y(), width / 2, height / 2, Math.max(42, radius / 3), radius);
+            if (index >= 0) { selected = index; commit(); }
+            return true;
         }
+        return super.mouseClicked(event, doubleClick);
     }
 
     void accept(SpellForgeProtocol.Frame frame) {
@@ -85,10 +96,11 @@ final class RadialSpellScreen extends Screen {
                 graphics.centeredText(font, Component.literal(ForgeTheme.fit(font, entries.get(i).name(), Math.max(45, radius - inner))), tx, ty - 4,
                         i == selected ? 0xFFFFFFFF : 0xFFE4E8ED);
             }
+            graphics.centeredText(font, Component.literal(clickToSelect ? "トリガーで選択 / 戻るで閉じる" : "キーを離すと選択"), cx, Math.min(height - 18, cy + radius + 12), ForgeTheme.TEXT);
         } else {
             graphics.fill(cx - 86, cy - 28, cx + 86, cy + 28, 0xE91A2029);
             graphics.centeredText(font, Component.literal("複数の魔術を登録した装備をメインハンドに持ってください"), cx, cy - 4, 0xFFFFFFFF);
-            graphics.centeredText(font, Component.literal("キーを離すと閉じます"), cx, cy + 12, 0xFFB8C5D2);
+            graphics.centeredText(font, Component.literal(clickToSelect ? "戻る（Esc）で閉じます" : "キーを離すと閉じます"), cx, cy + 12, 0xFFB8C5D2);
         }
         super.extractRenderState(graphics, mouseX, mouseY, delta);
     }

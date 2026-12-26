@@ -1,6 +1,6 @@
 allprojects {
     group = "net.monacraft.spellforge"
-    version = "2.0.0-alpha.23"
+    version = "2.0.0-alpha.24"
 
     repositories {
         mavenCentral()
@@ -24,5 +24,5 @@ subprojects {
 }
 
 tasks.register("dist") {
-    dependsOn(":paper:shadowJar", ":fabric:remapJar", ":arcsys-cli:distZip")
+    dependsOn(":paper:shadowJar", ":fabric:jar", ":arcsys-cli:distZip")
 }
