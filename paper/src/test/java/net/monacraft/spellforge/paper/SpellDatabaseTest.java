@@ -17,6 +17,27 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class SpellDatabaseTest {
     @TempDir Path temp;
+    @Test void equipmentTransferRevokesOldCopiesAndMovesEnergy() throws Exception {UUID owner=UUID.randomUUID(),target=UUID.randomUUID();String instance=UUID.randomUUID().toString();try(var db=new SpellDatabase(temp.resolve("gear-transfer.sqlite"))){assertTrue(db.ownsEquipment(instance,owner));assertFalse(db.ownsEquipment(instance,target));db.adjustEquipmentEnergy(owner,instance,100,1000);assertTrue(db.transferEquipment(instance,owner,target));assertFalse(db.ownsEquipment(instance,owner));assertTrue(db.ownsEquipment(instance,target));assertFalse(db.transferEquipment(instance,owner,UUID.randomUUID()));assertEquals(100,db.equipmentEnergy(target,instance));assertEquals(0,db.equipmentEnergy(owner,instance));}}
+    @Test void socketReservationsRejectDoubleUseAndRollBackTogether() throws Exception {
+      UUID owner=UUID.randomUUID(),other=UUID.randomUUID(),stone=UUID.randomUUID(),token=UUID.randomUUID();String gear=UUID.randomUUID().toString();
+      try(var db=new SpellDatabase(temp.resolve("sockets.sqlite"))){
+        db.registerNeutralStone(stone,owner,10,"kind:MANA",1);
+        assertFalse(db.reserveSocketStones(other,token,List.of(new SpellDatabase.SocketReservation(stone,10))));
+        assertTrue(db.reserveSocketStones(owner,token,List.of(new SpellDatabase.SocketReservation(stone,10))));
+        assertFalse(db.consumeNeutralStone(stone,owner,10));
+        assertFalse(db.transferNeutralStone(stone,owner,other,10));
+        assertFalse(db.bindNeutralStone(stone,owner,Circuit.empty(owner)));
+        assertFalse(db.reserveSocketStones(owner,UUID.randomUUID(),List.of(new SpellDatabase.SocketReservation(stone,10))));
+        db.adjustEquipmentEnergy(owner,gear,20,1000);
+        assertThrows(IllegalStateException.class,()->db.settleSocketStones(owner,token,Map.of(stone,2),gear,0.0,5.0));
+        assertEquals(10,db.neutralStone(stone).orElseThrow().usesRemaining());assertEquals(20,db.equipmentEnergy(owner,gear));assertTrue(db.neutralStoneLocked(stone));
+        db.settleSocketStones(owner,token,Map.of(stone,2),gear,20.0,5.0);
+        assertEquals(8,db.neutralStone(stone).orElseThrow().usesRemaining());assertEquals(5,db.equipmentEnergy(owner,gear));assertFalse(db.neutralStoneLocked(stone));
+        assertTrue(db.reserveSocketStones(owner,token,List.of(new SpellDatabase.SocketReservation(stone,8))));db.releaseSocketStones(owner,token);
+        assertEquals(8,db.neutralStone(stone).orElseThrow().usesRemaining());assertTrue(db.consumeNeutralStone(stone,owner,8));
+      }
+    }
+    @Test void energyCannotBecomeNegativeOrExceedCapacity() throws Exception {try(var db=new SpellDatabase(temp.resolve("energy.sqlite"))){UUID owner=UUID.randomUUID();String gear=UUID.randomUUID().toString();assertFalse(db.adjustEquipmentEnergy(owner,gear,-1,100));assertTrue(db.adjustEquipmentEnergy(owner,gear,70,100));assertFalse(db.adjustEquipmentEnergy(owner,gear,40,100));assertEquals(70,db.equipmentEnergy(owner,gear));assertThrows(IllegalArgumentException.class,()->db.adjustEquipmentEnergy(owner,gear,Double.NaN,100));}}
     @Test void renamingEmbeddedCircuitPersistsWithoutConsumingFragmentsAgain() throws Exception {
         Path path = temp.resolve("rename.sqlite");
         UUID owner = UUID.randomUUID(), fragmentId = UUID.randomUUID();

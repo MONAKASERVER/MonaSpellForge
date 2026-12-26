@@ -39,8 +39,9 @@ final class ArcProtectionAdapters {
         }
     }
 
+    boolean canSupport(Player player,LivingEntity target){return target==player||target instanceof Player ally&&ally.isValid()&&!ally.isDead()&&ally.getWorld().equals(player.getWorld())&&DefaultSpellService.allied(player,ally)&&canBuild(player,ally.getLocation());}
     boolean canAffect(Player player, LivingEntity target) {
-        if (target == null || target == player || !target.isValid() || target.isDead() || target.getWorld() != player.getWorld()) return false;
+        if (target == null || target == player || target.hasMetadata("NPC") || !target.isValid() || target.isDead() || target.getWorld() != player.getWorld()) return false;
         if (target instanceof Player victim && (victim.getGameMode() == GameMode.CREATIVE || victim.getGameMode() == GameMode.SPECTATOR)) return false;
         if (target instanceof Player && !target.getWorld().getPVP()) return false;
         // Region damage/build policies differ, but failing closed on protected locations prevents ArcSys bypasses.

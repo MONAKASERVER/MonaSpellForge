@@ -74,6 +74,15 @@ final class ExpansionRuntime implements Listener, TargetPipeline.History {
     task = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 10, 10);
   }
 
+  private record CageBody(UUID owner,String name,List<CircuitNode> nodes,List<CircuitEdge> edges){}
+  private record Caged(String kind,UUID circuit,long revision,int level,long remaining,CageBody body){}
+  boolean cage(Player player,String instance,UUID target){
+    String stored=database.equipmentValue(player.getUniqueId(),instance,"cage").orElse(null);com.google.gson.Gson json=new com.google.gson.Gson();long now=System.currentTimeMillis();
+    if(stored!=null){Caged snapshot=json.fromJson(stored,Caged.class);Circuit circuit=snapshot.body()!=null&&snapshot.body().owner().equals(player.getUniqueId())?new Circuit(snapshot.circuit(),player.getUniqueId(),snapshot.body().name(),snapshot.revision(),1,snapshot.body().nodes(),snapshot.body().edges(),java.time.Instant.now(),java.time.Instant.now()):database.circuit(snapshot.circuit()).filter(c->c.ownerId().equals(player.getUniqueId())&&c.revision()==snapshot.revision()).orElse(null);if(circuit==null)return false;CompiledSpell compiled=spells.compileEquipment(player,circuit);if(compiled==null||!spells.equipmentBudget(player,compiled))return false;Location at=player.getLocation().add(player.getEyeLocation().getDirection().multiply(2));if(!at.isChunkLoaded()||disabled.blocks(at)||!protection.canBuild(player,at))return false;double cost=Math.max(20,compiled.manaCost()*.5);if(!mana.consume(player,cost))return false;String taken=database.takeEquipmentValue(player.getUniqueId(),instance,"cage").orElse(null);if(!stored.equals(taken)){mana.refund(player,cost);return false;}List<Construct> before=List.copyOf(constructs);try{manifest(player,snapshot.kind(),at,compiled,snapshot.level(),compiled.executionOrder().stream().filter(n->n.fragmentId().equals(snapshot.kind())).findFirst().orElse(null));List<Construct> added=constructs.stream().filter(c->!before.contains(c)).toList();if(added.isEmpty()){database.equipmentValue(player.getUniqueId(),instance,"cage",stored);mana.refund(player,cost);return false;}for(Construct c:added)c.until=now+Math.max(1000,Math.min(30000,snapshot.remaining()));return true;}catch(RuntimeException error){for(Construct c:new ArrayList<>(constructs))if(!before.contains(c)){c.entities.forEach(Entity::remove);constructs.remove(c);}database.equipmentValue(player.getUniqueId(),instance,"cage",stored);mana.refund(player,cost);throw error;}}
+    Construct source=constructs.stream().filter(c->c.owner.equals(player.getUniqueId())&&c.kind.startsWith("SUMMON_")&&c.entities.stream().anyMatch(e->e.getUniqueId().equals(target))&&c.circuit!=null&&c.until>now+1000).findFirst().orElse(null);if(source==null||!mana.consume(player,5))return false;int level=source.effect.executionOrder().stream().filter(n->n.nodeId().equals(source.sourceNode)).mapToInt(CircuitNode::level).findFirst().orElse(1);
+    try{database.equipmentValue(player.getUniqueId(),instance,"cage",json.toJson(new Caged(source.kind,source.circuit.circuitId(),source.circuit.revision(),level,source.until-now,new CageBody(source.circuit.ownerId(),source.circuit.name(),source.circuit.nodes(),source.circuit.edges()))));}catch(RuntimeException error){mana.refund(player,5);throw error;}source.entities.forEach(Entity::remove);constructs.remove(source);return true;
+  }
+
   private String key(UUID owner, UUID target, String element) {
     return owner + ":" + target + ":" + element;
   }
@@ -119,7 +128,7 @@ final class ExpansionRuntime implements Listener, TargetPipeline.History {
       String element,
       double damage,
       CompiledSpell spell,
-      CircuitNode node) {
+      CircuitNode node,double reactionBonus) {
     if (!safe(caster, victim, element.equals("VITALITY")))
       return ExpansionCatalog.ids(Category.ELEMENT).contains(element);
     plans.put(spell.circuitId(), spell);
@@ -134,7 +143,7 @@ final class ExpansionRuntime implements Listener, TargetPipeline.History {
     String reaction = reaction(caster, victim, element);
     if (reaction != null) {
       emit(caster, "ON_ELEMENT_REACTION");
-      splash(caster, victim.getLocation(), 3 + level * .3, damage * .4, spell);
+      splash(caster, victim.getLocation(), 3 + level * .3, damage * .4 * Math.max(1,Math.min(1.5,reactionBonus)), spell);
       victim
           .getWorld()
           .spawnParticle(Particle.END_ROD, victim.getLocation().add(0, 1, 0), 8, .4, .4, .4, .02);
@@ -419,6 +428,7 @@ final class ExpansionRuntime implements Listener, TargetPipeline.History {
   }
 
   void emit(Player player, String trigger) {
+    spells.equipmentSignal(player,trigger);
     if (!player.isOnline() || player.isDead() || nested.contains(player.getUniqueId())) return;
     String key = player.getUniqueId() + ":" + trigger;
     long now = System.currentTimeMillis();

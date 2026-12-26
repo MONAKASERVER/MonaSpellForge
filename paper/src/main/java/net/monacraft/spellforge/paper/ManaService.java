@@ -10,6 +10,8 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 final class ManaService implements AutoCloseable {
+    private java.util.function.ToDoubleFunction<Player> reserve = player -> 0;
+    void reserveProvider(java.util.function.ToDoubleFunction<Player> provider){reserve=provider;}
     private final Map<UUID, Double> mana = new ConcurrentHashMap<>();
     private final double baseCapacity;
     private final double baseRegeneration;
@@ -39,9 +41,12 @@ final class ManaService implements AutoCloseable {
     EquipmentManaBonuses.Bonus bonuses(Player player) {
         return EquipmentManaBonuses.read(player, maximumEquipmentCapacityBonus, maximumEquipmentRegenerationBonus);
     }
-    boolean consume(Player player, double amount) {
+    boolean consume(Player player, double amount) {return consume(player,amount,false,0);}
+    boolean consume(Player player,double amount,boolean emergency,double extraReserve) {
+        if(!Double.isFinite(amount)||amount<0)return false;
         UUID id = player.getUniqueId(); double current = current(player);
-        if (current + 1e-6 < amount) return false;
+        double retained=emergency?0:Math.max(reserve.applyAsDouble(player),extraReserve);
+        if (current + 1e-6 < amount+retained) return false;
         mana.put(id, current - amount); return true;
     }
     void refund(Player player, double amount) {

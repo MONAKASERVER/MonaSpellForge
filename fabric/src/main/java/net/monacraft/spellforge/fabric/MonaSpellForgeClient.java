@@ -24,6 +24,7 @@ public final class MonaSpellForgeClient implements ClientModInitializer {
     private static KeyMapping radialKey;
     private static KeyMapping workbenchKey, hudKey;
     private static SpellForgeScreen workbench;
+    private static MagicEquipmentScreen magicEquipment;
     private static UUID pendingNameRequest, pendingNameCircuit;
     private static long pendingNameDeadline;
     private static net.minecraft.client.gui.screens.Screen pendingNameParent;
@@ -41,8 +42,8 @@ public final class MonaSpellForgeClient implements ClientModInitializer {
         PayloadTypeRegistry.serverboundPlay().register(BridgePayload.TYPE,BridgePayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(BridgePayload.TYPE,BridgePayload.CODEC);
         ClientPlayNetworking.registerGlobalReceiver(BridgePayload.TYPE,(payload,context)->context.client().execute(()->receive(context.client(),payload.data())));
-        ClientPlayConnectionEvents.JOIN.register((handler,sender,client)->send(new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.HELLO,UUID.randomUUID(),"",null,0,"fabric-26.1.2;fragments=210;compat-fragments=107")));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->{sessionToken="";workbench=null;pendingNameRequest=null;pendingNameParent=null;ArcSysDeveloperBridge.stopBridge();DesktopWorkspaceBridge.stop();});
+        ClientPlayConnectionEvents.JOIN.register((handler,sender,client)->send(new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.HELLO,UUID.randomUUID(),"",null,0,"fabric-26.1.2;fragments=210;compat-fragments=107;magic-equipment=1")));
+        ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->{sessionToken="";workbench=null;magicEquipment=null;pendingNameRequest=null;pendingNameParent=null;ArcSysDeveloperBridge.stopBridge();DesktopWorkspaceBridge.stop();});
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING.register(client -> DesktopWorkspaceBridge.stop());
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             DesktopWorkspaceBridge.tick(workbench);
@@ -61,6 +62,9 @@ public final class MonaSpellForgeClient implements ClientModInitializer {
         try{
             var frame=SpellForgeProtocol.decode(data);
             if(ArcSysDeveloperBridge.forward(frame))return;
+            if(frame.type()==SpellForgeProtocol.Type.MAGIC_EQUIP_OPEN){sessionToken=frame.sessionToken();magicEquipment=new MagicEquipmentScreen(client.screen,sessionToken,frame.payload());client.setScreen(magicEquipment);return;}
+            if(magicEquipment!=null&&(frame.type()==SpellForgeProtocol.Type.MAGIC_EQUIP_DATA||frame.type()==SpellForgeProtocol.Type.ERROR)&&magicEquipment.accept(frame))return;
+
             if (frame.type() == SpellForgeProtocol.Type.ERROR && frame.requestId().equals(pendingNameRequest)) { pendingNameRequest = null; pendingNameParent = null; }
             if(client.screen instanceof SpellNameScreen naming && naming.accept(frame)) return;
             if(!frame.sessionToken().isBlank())sessionToken=frame.sessionToken();
@@ -75,8 +79,11 @@ public final class MonaSpellForgeClient implements ClientModInitializer {
                     var parent = pendingNameParent; pendingNameRequest = null; pendingNameParent = null;
                     client.setScreen(new SpellNameScreen(parent, circuit, frame.sessionToken()));
                 } else {
-                    workbench = new SpellForgeScreen(client.screen,circuit,frame.sessionToken());
-                    client.setScreen(workbench);
+                    if(workbench!=null&&workbench.resumes(circuit)){client.setScreen(workbench);}
+                    else if(workbench!=null&&workbench.hasUnsavedEdits()){
+                        var previous=workbench;var parent=client.screen;
+                        client.setScreen(new net.minecraft.client.gui.screens.ConfirmScreen(confirmed->{if(confirmed){workbench=new SpellForgeScreen(parent,circuit,frame.sessionToken());client.setScreen(workbench);}else client.setScreen(previous);},net.minecraft.network.chat.Component.literal("未保存の術式があります"),net.minecraft.network.chat.Component.literal("未保存の変更を破棄して別の術式を開きますか？")));
+                    }else{workbench = new SpellForgeScreen(client.screen,circuit,frame.sessionToken());client.setScreen(workbench);}
                 }
             }else if(frame.type()==SpellForgeProtocol.Type.CIRCUIT_LIBRARY){
                 if(client.screen instanceof ForgeLibraryScreen screen) { screen.accept(frame); return; }
@@ -117,6 +124,7 @@ public final class MonaSpellForgeClient implements ClientModInitializer {
     static String json(Object object){return GSON.toJson(object);}
     static <T> T fromJson(String json,Class<T> type){return GSON.fromJson(json,type);}
     static Gson gson(){return GSON;}
+    static void openMagicEquipment(){var client=Minecraft.getInstance();if(client.getConnection()!=null)client.getConnection().sendCommand("magicequip");}
     static void keepWorkbench(SpellForgeScreen screen) { workbench = screen; }
     static boolean isWorkbenchKey(net.minecraft.client.input.KeyEvent event) { return workbenchKey != null && workbenchKey.matches(event); }
     static void toggleWorkbench() {

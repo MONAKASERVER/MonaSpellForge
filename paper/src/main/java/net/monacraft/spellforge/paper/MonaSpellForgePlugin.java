@@ -26,6 +26,8 @@ public final class MonaSpellForgePlugin extends JavaPlugin {
     private WebEditorBridge webEditor;
     private ArcRuntimeService arcRuntime;
     private SpellEquipmentService equipment;
+    private MagicEquipmentService magicEquipment;
+    private EquipmentRuntime equipmentRuntime;
 
     private CustomFragmentService customFragments;
     @Override public void onEnable() {
@@ -52,7 +54,7 @@ public final class MonaSpellForgePlugin extends JavaPlugin {
             ArcCoreService arcCores = new ArcCoreService(this, database, arcRuntime, mana);
             McMmoExperienceGuard mcMmoExperience = new McMmoExperienceGuard(this);
             mcMmoExperience.register();
-            spells = new DefaultSpellService(this,database,compiler,mana,new TickBudgetManager(getConfig().getDouble("runtime.minimum-tps",17),getConfig().getInt("runtime.max-runtime-cost",512)),arcCores,mcMmoExperience);
+            spells = new DefaultSpellService(this,database,compiler,mana,new TickBudgetManager(getConfig().getDouble("runtime.minimum-tps",17),getConfig().getInt("runtime.max-runtime-cost",512),getConfig().getInt("equipment.shared-load.player-per-tick",200),getConfig().getInt("equipment.shared-load.server-per-tick",2048)),arcCores,mcMmoExperience);
             spells.setAppraisal(customFragments::appraise);
             editor = new EditorGui(fragments,circuits,embedding,spells,database);
             UpgradeService upgrades = new UpgradeService(this,fragments,database);
@@ -62,8 +64,24 @@ public final class MonaSpellForgePlugin extends JavaPlugin {
             FragmentStorageService fragmentStorage = new FragmentStorageService(fragments,database);
             SwordSpellService swords = new SwordSpellService(this,circuits,spells,integrity);
             equipment = new SpellEquipmentService(this,circuits,spells,integrity,fragments,mana);
+            equipment.database(database);equipment.swords(swords);
             if (hud != null) { hud.setSupplement(equipment::observation); hud.setSelection(equipment::selectedSpell); }
             ProtocolBridge bridge = new ProtocolBridge(this,circuits,fragments,embedding,database,spells,arcSys,equipment);
+            magicEquipment = new MagicEquipmentService(this,database,equipment,mana);
+            magicEquipment.sockets(new EquipmentSocketService(database,stones,mana));
+            bridge.attachMagicEquipment(magicEquipment);magicEquipment.detailIntegration(bridge::openMagicEquipmentDetail);
+            magicEquipment.integrations(bridge::openMagicEquipment,(player,id)->{
+                if(bridge.openOwnedEditor(player,id))return true;
+                circuits.getCircuit(id).filter(c->c.ownerId().equals(player.getUniqueId())).ifPresent(c->editor.openEditor(player,c));return true;
+            });
+            editor.magicOpener(magicEquipment::open);
+            magicEquipment.register();
+            equipmentRuntime=new EquipmentRuntime(this,magicEquipment,equipment,spells,mana,circuits);
+            equipment.runtime(equipmentRuntime);stones.equipmentRuntime(equipmentRuntime);
+            magicEquipment.features(customFragments,circuits,equipmentRuntime);
+            getCommand("magicequip").setExecutor((sender,command,label,args)->{if(sender instanceof org.bukkit.entity.Player player)magicEquipment.command(player,args);else sender.sendMessage("Player only");return true;});
+            getCommand("magicequip").setTabCompleter((sender,command,label,args)->args.length==1?java.util.List.of("paper","reserve","set","sets","give"):args.length==2&&args[0].equalsIgnoreCase("set")?net.monacraft.spellforge.equipment.EquipmentSettings.LABELS.keySet().stream().sorted().toList():args.length==2&&args[0].equalsIgnoreCase("sets")?java.util.List.of("save","load","delete"):java.util.List.of());
+
 
             Bukkit.getServicesManager().register(FragmentService.class,fragments,this,ServicePriority.Normal);
             Bukkit.getServicesManager().register(CircuitService.class,circuits,this,ServicePriority.Normal);
@@ -90,7 +108,7 @@ public final class MonaSpellForgePlugin extends JavaPlugin {
             getLogger().severe("MonaSpellForge could not start: "+error.getMessage());error.printStackTrace();Bukkit.getPluginManager().disablePlugin(this);
         }
     }
-    @Override public void onDisable(){if(customFragments!=null)try{customFragments.close();}catch(Exception e){getLogger().warning(e.toString());}if(equipment!=null)equipment.close();if(webEditor!=null)webEditor.close();if(arcRuntime!=null)arcRuntime.close();if(spells!=null)spells.shutdown();if(hud!=null)hud.close();if(mana!=null)mana.close();if(database!=null)try{database.close();}catch(Exception e){getLogger().warning("DB close failed: "+e.getMessage());}}
+    @Override public void onDisable(){if(equipmentRuntime!=null)equipmentRuntime.close();if(magicEquipment!=null)magicEquipment.close();if(customFragments!=null)try{customFragments.close();}catch(Exception e){getLogger().warning(e.toString());}if(equipment!=null)equipment.close();if(webEditor!=null)webEditor.close();if(arcRuntime!=null)arcRuntime.close();if(spells!=null)spells.shutdown();if(hud!=null)hud.close();if(mana!=null)mana.close();if(database!=null)try{database.close();}catch(Exception e){getLogger().warning("DB close failed: "+e.getMessage());}}
     java.util.Map<String,String> customNames(org.bukkit.entity.Player p,java.util.Set<java.util.UUID> instances){return customFragments.names(p.getUniqueId(),instances);}
     private void saveResourceIfMissing(String name){if(!new File(getDataFolder(),name).exists())saveResource(name,false);}
     private FragmentCatalog configuredCatalog() {

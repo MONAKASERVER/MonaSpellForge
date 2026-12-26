@@ -6,9 +6,9 @@ import net.minecraft.network.chat.Component;
 
 /** Shared workshop shell for library, equipment, circuit and ArcSys screens. */
 final class ForgeTheme {
-    static final int BACKDROP = 0xE310151A, PANEL = 0xFF1A242B, INSET = 0xFF111B22;
-    static final int LINE = 0xFF3D535C, TEXT = 0xFFF0EEE5, MUTED = 0xFFABB9BB;
-    static final int ACCENT = 0xFFDFC384, SUCCESS = 0xFF8EC8A7, ERROR = 0xFFF08D85;
+    static final int BACKDROP = 0x65050D18, PANEL = 0xCF0B2936, INSET = 0xB6071926;
+    static final int LINE = 0xAA69CCE5, TEXT = 0xFFF0FBFF, MUTED = 0xFF9EBBC7;
+    static final int ACCENT = 0xFF8DE2F6, SUCCESS = 0xFF8EC8A7, ERROR = 0xFFF08D85;
     static void panel(GuiGraphicsExtractor g, int x, int y, int w, int h) {
         g.fill(x, y, x + w, y + h, PANEL);
         g.fill(x, y, x + w, y + 1, LINE);

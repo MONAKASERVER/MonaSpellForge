@@ -38,7 +38,9 @@ import java.util.concurrent.ConcurrentHashMap;
 final class NeutralMagicStoneService implements Listener {
     private static final int SCHEMA = 1;
     private static final int MAX_USES = 5;
-    enum StoneKind { SPELL(1), CHARGED(5), MANA(10), CIRCUIT(20), REACTIVE(3), UNSTABLE(3), BLANK(1), ANCHOR(5); final int uses; StoneKind(int uses) { this.uses = uses; } }
+    private EquipmentRuntime equipmentRuntime;
+    void equipmentRuntime(EquipmentRuntime value){equipmentRuntime=value;}
+    enum StoneKind { SPELL(1), CHARGED(5), MANA(10), CIRCUIT(20), REACTIVE(3), UNSTABLE(3), BLANK(1), ANCHOR(5), AMPLIFIER(10), RESONANCE(10), MAINTENANCE(20), SEAL(20); final int uses; StoneKind(int uses) { this.uses = uses; } }
     private static final String TYPE = "NEUTRAL_MAGIC_STONE";
     private static final LegacyComponentSerializer LEGACY = LegacyComponentSerializer.legacyAmpersand();
 
@@ -77,6 +79,11 @@ final class NeutralMagicStoneService implements Listener {
         integrityKey = new NamespacedKey(plugin, "stone_integrity");
         anchorKey = new NamespacedKey(plugin, "stone_anchor");
     }
+
+    record OwnedStone(UUID instance,StoneKind kind,int uses,Circuit circuit,String name,ItemStack item,String anchor){}
+    List<OwnedStone> ownedStones(Player player){List<OwnedStone> result=new ArrayList<>();Map<UUID,Integer> copies=new java.util.HashMap<>();for(ItemStack item:player.getInventory().getContents()){if(item==null||item.getAmount()!=1||!isStone(item))continue;try{Validation v=validate(item,player);if(!v.valid)continue;UUID id=v.record.instanceId();copies.merge(id,1,Integer::sum);result.add(new OwnedStone(id,v.kind,v.record.usesRemaining(),v.record.circuit(),v.kind.name(),item,anchorValue(item)));}catch(RuntimeException ignored){}}return result.stream().filter(s->copies.get(s.instance)==1).toList();}
+    OwnedStone ownedStone(Player player,UUID instance){return ownedStones(player).stream().filter(s->s.instance.equals(instance)).findFirst().orElse(null);}
+    void refreshSocketStone(Player player,OwnedStone trusted){UUID instance=trusted.instance();for(int slot=0;slot<player.getInventory().getSize();slot++){ItemStack item=player.getInventory().getItem(slot);if(item==null||item.getAmount()!=1||!item.hasItemMeta()||!instance.toString().equals(item.getItemMeta().getPersistentDataContainer().get(instanceKey,PersistentDataType.STRING)))continue;SpellDatabase.NeutralStoneRecord record=database.neutralStone(instance).orElse(null);if(record==null||!record.ownerId().equals(player.getUniqueId()))return;if(record.usesRemaining()<=0)player.getInventory().setItem(slot,null);else{applyAppearance(item,record,trusted.kind().name(),trusted.anchor());player.getInventory().setItem(slot,item);}return;}}
 
     List<ItemStack> createItems(Player owner, int amount, String issuer) {
         return createItems(owner, amount, StoneKind.CHARGED, issuer);
@@ -130,6 +137,7 @@ final class NeutralMagicStoneService implements Listener {
             player.sendMessage(Component.text("この魔石は不正・複製済み・古い状態のため使用できません", NamedTextColor.RED));
             return;
         }
+        if(java.util.Set.of(StoneKind.AMPLIFIER,StoneKind.RESONANCE,StoneKind.MAINTENANCE).contains(validation.kind)){player.sendMessage(Component.text("/magicequip から対応装備の魔石枠へ装着してください",NamedTextColor.AQUA));return;}
         if (validation.record.circuit() == null && validation.kind != StoneKind.MANA && validation.kind != StoneKind.ANCHOR) {
             openPicker(player, validation.record.instanceId(), 0);
             return;
@@ -240,19 +248,15 @@ final class NeutralMagicStoneService implements Listener {
         return true;
     }
 
-    private void anchor(Player player, ItemStack item, Validation value) {
-        String anchor = anchorValue(item);
-        if (anchor.isBlank()) { anchor = player.getWorld().getName() + ";" + player.getLocation().getX() + ";" + player.getLocation().getY() + ";" + player.getLocation().getZ() + ";" + player.getLocation().getYaw() + ";" + player.getLocation().getPitch();
-            applyAppearance(item, value.record, value.kind.name(), anchor); player.sendMessage(Component.text("アンカーストーンに現在地を記録しました", NamedTextColor.AQUA)); return; }
-        try { String[] p = anchor.split(";", 6); var world = Bukkit.getWorld(p[0]); if (world == null) { player.sendMessage(Component.text("記録したワールドが読み込まれていません", NamedTextColor.RED)); return; }
-            if (!database.consumeNeutralStone(value.record.instanceId(), player.getUniqueId(), value.record.usesRemaining())) return;
-            player.teleport(new org.bukkit.Location(world, Double.parseDouble(p[1]), Double.parseDouble(p[2]), Double.parseDouble(p[3]), Float.parseFloat(p[4]), Float.parseFloat(p[5])));
-            int remaining = value.record.usesRemaining() - 1;
-            if (remaining <= 0) player.getInventory().setItemInMainHand(new ItemStack(Material.AIR));
-            else { SpellDatabase.NeutralStoneRecord updated = database.neutralStone(value.record.instanceId()).orElse(null); if (updated != null) applyAppearance(item, updated, value.kind.name(), anchor); }
-        } catch (RuntimeException invalid) { player.sendMessage(Component.text("アンカー情報が壊れています", NamedTextColor.RED)); }
+    private void anchor(Player player,ItemStack item,Validation value){
+      String raw=anchorValue(item);if(raw.isBlank()){setAnchor(player,value.record.instanceId(),player.getLocation());player.sendMessage(Component.text("現在地を記録しました",NamedTextColor.AQUA));return;}
+      OwnedStone stone=ownedStone(player,value.record.instanceId());org.bukkit.Location point=stone==null?null:recordedAnchor(stone);if(point==null||equipmentRuntime==null)return;point=equipmentRuntime.safeStoneReturn(player,point,256);if(point==null){player.sendMessage(Component.text("同じワールドの安全な帰還先が見つかりません",NamedTextColor.RED));return;}
+      UUID token=UUID.randomUUID();if(!database.reserveSocketStones(player.getUniqueId(),token,List.of(new SpellDatabase.SocketReservation(stone.instance(),stone.uses()))))return;
+      try{if(!player.teleport(point))return;database.settleSocketStones(player.getUniqueId(),token,java.util.Map.of(stone.instance(),1),UUID.randomUUID().toString(),null,null);refreshSocketStone(player,stone);}finally{database.releaseSocketStones(player.getUniqueId(),token);}
     }
 
+    org.bukkit.Location recordedAnchor(OwnedStone stone){if(stone.kind()!=StoneKind.ANCHOR)return null;try{String[] p=stone.anchor().split(";",6);var world=Bukkit.getWorld(p[0]);return world==null?null:new org.bukkit.Location(world,Double.parseDouble(p[1]),Double.parseDouble(p[2]),Double.parseDouble(p[3]),Float.parseFloat(p[4]),Float.parseFloat(p[5]));}catch(RuntimeException error){return null;}}
+    void setAnchor(Player player,UUID instance,org.bukkit.Location point){OwnedStone stone=ownedStone(player,instance);if(stone==null||stone.kind()!=StoneKind.ANCHOR)throw new IllegalArgumentException("帰還石を所持してください");var record=database.neutralStone(instance).orElseThrow();String value=point.getWorld().getName()+";"+point.getX()+";"+point.getY()+";"+point.getZ()+";"+point.getYaw()+";"+point.getPitch();applyAppearance(stone.item(),record,StoneKind.ANCHOR.name(),value);}
     private String anchorValue(ItemStack item) { if (item == null || !item.hasItemMeta()) return ""; return Objects.requireNonNullElse(item.getItemMeta().getPersistentDataContainer().get(anchorKey, PersistentDataType.STRING), ""); }
 
     boolean isStone(ItemStack item) {
@@ -287,6 +291,7 @@ final class NeutralMagicStoneService implements Listener {
             boolean signed = TYPE.equals(typeRaw)
                     ? integrity.verifyPayload(signature, "neutral-stone-v1", SCHEMA, instance, owner, signedCircuit, signedRevision, uses, issuedAt)
                     : integrity.verifyPayload(signature, "neutral-stone-v2", SCHEMA, kind, instance, owner, signedCircuit, signedRevision, uses, issuedAt, anchor);
+            if(database.neutralStoneLocked(instance))return new Validation(true,false,"SOCKET_BUSY",null,kind);
             if (!signed) return new Validation(true, false, "SIGNATURE", null, kind);
             SpellDatabase.NeutralStoneRecord record = database.neutralStone(instance).orElse(null);
             if (record == null) {
@@ -327,7 +332,7 @@ final class NeutralMagicStoneService implements Listener {
         item.setType(Material.ECHO_SHARD);
         item.setAmount(1);
         ItemMeta meta = item.getItemMeta();
-        meta.displayName(Component.text(switch (kind) { case SPELL -> "Spell Stone"; case CHARGED -> "Charged Stone"; case MANA -> "Mana Stone"; case CIRCUIT -> "Circuit Stone"; case REACTIVE -> "Reactive Stone"; case UNSTABLE -> "Unstable Stone"; case BLANK -> "Blank Stone"; case ANCHOR -> "Anchor Stone"; }, NamedTextColor.AQUA));
+        meta.displayName(Component.text(switch (kind) { case SPELL -> "Spell Stone"; case CHARGED -> "Charged Stone"; case MANA -> "Mana Stone"; case CIRCUIT -> "Circuit Stone"; case REACTIVE -> "Reactive Stone"; case UNSTABLE -> "Unstable Stone"; case BLANK -> "Blank Stone"; case ANCHOR -> "Anchor Stone"; case AMPLIFIER -> "増幅石"; case RESONANCE -> "共鳴石"; case MAINTENANCE -> "維持石"; case SEAL -> "封印石"; }, NamedTextColor.AQUA));
         List<Component> lore = new ArrayList<>();
         if (kind == StoneKind.MANA) {
             lore.add(LEGACY.deserialize("&7右クリックでMPを100回復（" + kind.uses + "回分）"));

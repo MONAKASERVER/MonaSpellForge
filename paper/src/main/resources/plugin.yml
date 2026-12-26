@@ -6,6 +6,10 @@ authors: [MONAKA SERVER]
 description: 上級者向け魔術回路構築・強化・実行システム
 softdepend: [Vault, MythicMobs, floodgate, WorldGuard, Skript, mcMMO]
 commands:
+  magicequip:
+    description: 魔導装備・魔石・装備セットの管理
+    usage: /magicequip [paper|reserve|set|sets|give]
+    permission: monaspellforge.use
   msf:
     description: MonaSpellForge
     usage: /msf [open|web|spell|stone|equipment|equipmentrandom|fragment|fragmentrandom|reload|debug|admin]

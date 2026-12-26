@@ -9,7 +9,7 @@ class EquipmentRandomTest {
   @Test
   void everyEquipmentKindIsReachableWithOneUniformBound() {
     var kinds = SpellEquipmentService.Kind.values();
-    assertEquals(19, kinds.length);
+    assertEquals(net.monacraft.spellforge.equipment.EquipmentDefinitions.all().size(), kinds.length);
     for (int i = 0; i < kinds.length; i++) {
       final int index = i;
       var random =

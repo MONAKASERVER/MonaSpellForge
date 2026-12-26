@@ -13,7 +13,7 @@ public final class MovementWhileEditing {
     private static GuiMovementState.Keys previewKeys;
     private static boolean own(Screen screen) {
         return screen instanceof SpellForgeScreen || screen instanceof RadialSpellScreen
-                || screen instanceof ForgeLibraryScreen || screen instanceof ForgeEquipmentScreen;
+                || screen instanceof ForgeLibraryScreen || screen instanceof ForgeEquipmentScreen || screen instanceof MagicEquipmentScreen;
     }
     public static net.minecraft.world.entity.player.Input override() {
         Minecraft client = Minecraft.getInstance();

@@ -24,6 +24,8 @@ import java.util.concurrent.ConcurrentHashMap;
 
 final class EditorGui implements Listener {
     private static final int[] GRID = {2,3,4,5,6, 11,12,13,14,15, 20,21,22,23,24, 29,30,31,32,33, 38,39,40,41,42};
+    private java.util.function.Consumer<Player> magicOpener = player -> {};
+    void magicOpener(java.util.function.Consumer<Player> opener){magicOpener=opener;}
     private final FragmentService fragments;
     private final CircuitService circuits;
     private final CircuitEmbeddingService embedding;
@@ -95,8 +97,9 @@ final class EditorGui implements Listener {
                 empty.nodes(), empty.edges(), empty.createdAt(), empty.updatedAt());
     }
 
-    private void openEditor(Player player, Circuit circuit) {
-        Session session = new Session(circuit, System.currentTimeMillis());
+    void openEditor(Player player, Circuit circuit) {
+        Session prior=sessions.get(player.getUniqueId());
+        Session session = prior!=null&&prior.circuit.circuitId().equals(circuit.circuitId())&&prior.circuit.revision()==circuit.revision()?prior:new Session(circuit, System.currentTimeMillis());
         sessions.put(player.getUniqueId(), session);
         render(player, session);
     }
@@ -122,6 +125,7 @@ final class EditorGui implements Listener {
             }
         }
         var validation = circuits.validate(session.circuit);
+        inventory.setItem(48,item(Material.DIAMOND_CHESTPLATE,"魔導装備画面",NamedTextColor.AQUA,List.of("編集中の回路はメモリーに保持します","適用前に保存してください")));
         inventory.setItem(46, item(Material.BOOK, "回路情報", NamedTextColor.AQUA,
                 List.of("ノード: " + session.circuit.nodes().size() + "/25", "配線: " + session.circuit.edges().size() + "/64", "Revision: " + session.circuit.revision())));
         inventory.setItem(47, item(validation.valid() ? Material.LIME_DYE : Material.RED_DYE, "検証", validation.valid() ? NamedTextColor.GREEN : NamedTextColor.RED,
@@ -160,6 +164,7 @@ final class EditorGui implements Listener {
         if (!holder.owner.equals(player.getUniqueId())) return;
         Session session = sessions.get(player.getUniqueId()); if (session == null) return;
         int raw = event.getRawSlot();
+        if (raw == 48) { magicOpener.accept(player); return; }
         if (raw == 45) { renderLibrary(player, 0); return; }
         if (raw == 53) { renderPalette(player, session, 0); return; }
         int gridIndex = indexOf(raw);

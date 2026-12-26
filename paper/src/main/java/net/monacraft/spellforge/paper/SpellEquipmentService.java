@@ -51,7 +51,11 @@ final class SpellEquipmentService implements Listener {
         SHIELD("Shield", Material.SHIELD, 2), BOOTS("Boots", Material.DIAMOND_BOOTS, 1),
         HELMET("Helmet", Material.DIAMOND_HELMET, 1), CHESTPLATE("Chestplate", Material.DIAMOND_CHESTPLATE, 2),
         BOW("Bow", Material.BOW, 2), DAGGER("Dagger", Material.IRON_SWORD, 2), SCYTHE("Scythe", Material.NETHERITE_HOE, 3),
-        TOTEM("Totem", Material.TOTEM_OF_UNDYING, 3), PHILOSOPHERS_STONE("賢者の石", Material.NETHER_STAR, 5);
+        TOTEM("Totem", Material.TOTEM_OF_UNDYING, 3), PHILOSOPHERS_STONE("賢者の石", Material.NETHER_STAR, 5),
+        LEGGINGS("魔導脚甲",Material.DIAMOND_LEGGINGS,1), SPEAR("魔導槍",Material.TRIDENT,2),
+        SPELLCASTER("魔導銃",Material.CROSSBOW,2), MIRROR("魔導鏡",Material.SHIELD,2),
+        COMPASS("魔導羅針盤",Material.COMPASS,1), CHRONOMETER("魔導時計",Material.CLOCK,2),
+        CAGE("魔導籠",Material.CHEST,2), RITUAL_TABLET("魔導盤",Material.WRITABLE_BOOK,4), CRYSTAL("魔導結晶",Material.AMETHYST_SHARD,1);
         final String display; final Material material; final int maxSlots;
         Kind(String display, Material material, int maxSlots) { this.display = display; this.material = material; this.maxSlots = maxSlots; }
         static Kind parse(String value) { return valueOf(value.toUpperCase(Locale.ROOT)); }
@@ -63,11 +67,18 @@ final class SpellEquipmentService implements Listener {
     private static final int SCHEMA = 1;
     private static final int PICKER_SLOTS = 45;
     private static final List<String> ELEMENTS = List.of("FIRE", "ICE", "WIND", "EARTH", "LIGHTNING", "WATER", "LIGHT", "DARK", "POISON", "GRAVITY", "HEAL", "ARCANE");
+    private SwordSpellService swords;
+    void swords(SwordSpellService value){swords=value;swords.managed();}
+    boolean isBoundSword(ItemStack item){return swords!=null&&swords.isBoundSword(item);}
+    private SpellDatabase database;
+    void database(SpellDatabase value){database=value;}
     private final CircuitService circuits;
     private final DefaultSpellService spells;
     private final IntegrityService integrity;
     private final FragmentService fragments;
     private final ManaService mana;
+    private EquipmentRuntime runtime;
+    void runtime(EquipmentRuntime value){runtime=value;}
     private final Plugin plugin;
     private final EquipmentSelections selectedSlots = new EquipmentSelections();
     private final SelectedSpellNames selectedNames;
@@ -116,6 +127,7 @@ final class SpellEquipmentService implements Listener {
     }
 
     private void tickEquipment() {
+        if(runtime!=null)return;
         effectTick++;
         long now = System.currentTimeMillis();
         var iterator = placed.values().iterator();
@@ -177,14 +189,21 @@ final class SpellEquipmentService implements Listener {
     Component selectedSpell(Player player) {
         Data data=read(player.getInventory().getItemInMainHand(),player);
         if(data==null)data=read(player.getInventory().getItemInOffHand(),player);
-        if(data==null)return null;
+        if(data==null){var held=player.getInventory().getItemInMainHand();var off=player.getInventory().getItemInOffHand();if(swords!=null)for(var sword:swords.owned(player))if((sword.item.equals(held)||sword.item.equals(off))&&(database==null||database.ownsEquipment(sword.instance,player.getUniqueId())))return Component.text("選択魔術: "+selectedNames.name(player.getUniqueId(),sword.slots.isEmpty()?null:sword.slots.getFirst()),NamedTextColor.AQUA);return null;}
         String entry=data.slots.isEmpty()?null:data.slots.get(selectedSlots.index(player.getUniqueId(),data.instance,data.slots));
         return Component.text("選択魔術: "+selectedNames.name(player.getUniqueId(),entry),NamedTextColor.AQUA);
     }
     ItemStack createRandom(Player owner) {
         return create(owner,Kind.random(java.util.concurrent.ThreadLocalRandom.current()),1);
     }
+    void observation(Player player,Component value){if(value==null)observations.remove(player.getUniqueId());else observations.put(player.getUniqueId(),value);}
+    Location legacyAnchor(Player player){Location value=braceletAnchors.get(player.getUniqueId());return value==null?null:value.clone();}
+    void recordAnchor(Player player,Location location){braceletAnchors.put(player.getUniqueId(),location.clone());saveBraceletAnchors();}
+    Circuit attributeCircuit(Player player,String instance,Circuit circuit){var item=ownedEquipment(player,instance);if(item==null)return circuit;Data data=read(item.item,player);return data!=null&&data.kind==Kind.PHILOSOPHERS_STONE&&data.stage>=3?adapted(circuit,data.element,null):circuit;}
+    void recordEquipmentCast(Player player,String instance){var gear=ownedEquipment(player,instance);if(gear==null)return;Data data=read(gear.item,player);if(data==null||data.kind!=Kind.PHILOSOPHERS_STONE)return;int casts=data.casts+1,stage=data.stage;if(casts>=stage*100&&stage<5)stage++;write(gear.item,data.kind,data.owner,data.instance,data.slots,stage,casts,data.storedMana,data.element);}
+    int depositMana(Player player,String instance,int requested){var item=ownedEquipment(player,instance);if(item==null)return 0;Data data=read(item.item,player);if(data==null||data.kind!=Kind.PHILOSOPHERS_STONE)return 0;int amount=(int)Math.min(Math.max(0,requested),Math.max(0,Math.min(stoneCapacity(data.stage)-data.storedMana,mana.current(player))));if(amount==0||!mana.consume(player,amount))return 0;write(item.item,data.kind,data.owner,data.instance,data.slots,grownStage(data.stage,data.storedMana+amount),data.casts,data.storedMana+amount,data.element);return amount;}
     Component observation(Player player) { return observations.get(player.getUniqueId()); }
+    boolean hasOffhandGlove(Player player){Data data=read(player.getInventory().getItemInOffHand(),player);return player.getInventory().getItemInMainHand().getType().isAir()&&data!=null&&data.kind==Kind.GAUNTLET;}
     boolean isEquipment(ItemStack item) { return item != null && item.hasItemMeta() && item.getItemMeta().getPersistentDataContainer().has(kindKey, PersistentDataType.STRING); }
 
     @EventHandler public void quit(org.bukkit.event.player.PlayerQuitEvent event) {
@@ -193,6 +212,24 @@ final class SpellEquipmentService implements Listener {
         observations.remove(owner); selectedNames.remove(owner);
         passiveCooldowns.keySet().removeIf(key -> key.startsWith(owner.toString()));
     }
+
+    record OwnedEquipment(String instance,String kind,String name,int stage,int capacity,List<String> slots,int storedMana,ItemStack item) {}
+    List<OwnedEquipment> ownedEquipment(Player player) {
+        List<OwnedEquipment> items=new ArrayList<>();java.util.Map<String,Integer> copies=new java.util.HashMap<>();
+        for(ItemStack item:player.getInventory().getContents()) {
+            Data data=read(item,player);if(data==null||item.getAmount()!=1)continue;
+            copies.merge(data.instance,1,Integer::sum);items.add(new OwnedEquipment(data.instance,data.kind.name(),data.kind==Kind.PHILOSOPHERS_STONE?stageName(data.stage):data.kind.display,data.stage,capacity(data.kind,data.stage),List.copyOf(data.slots),data.storedMana,item));
+        }
+        if(swords!=null)for(var sword:swords.owned(player)){if(database!=null&&!database.ownsEquipment(sword.instance,player.getUniqueId()))continue;copies.merge(sword.instance,1,Integer::sum);items.add(sword);}return items.stream().filter(item->copies.get(item.instance)==1).toList();
+    }
+    OwnedEquipment ownedEquipment(Player player,String instance) {return ownedEquipment(player).stream().filter(item->item.instance.equals(instance)).findFirst().orElse(null);}
+    String manageOwned(Player player,String instance,String action,String circuit) {
+        OwnedEquipment equipment=ownedEquipment(player,instance);if(equipment==null)return "所持・所有者・個体IDを確認できません";
+        return equipment.kind.equals("SWORD")?swords.manage(player,equipment.item,action,circuit):manageItem(player,equipment.item,instance,action,circuit);
+    }
+    String ownedCircuitName(String entry){return circuitName(entry);}
+    List<net.monacraft.spellforge.model.SpellModel.Circuit> ownedCircuits(Player player) {return circuits.getCircuits(player.getUniqueId());}
+    boolean validOwnedCircuit(Player player,String entry){try{String[] parts=entry.split("@",2);return circuits.getCircuit(UUID.fromString(parts[0])).filter(c->c.ownerId().equals(player.getUniqueId())&&c.revision()==Long.parseLong(parts[1])).isPresent();}catch(RuntimeException error){return false;}}
 
     EquipmentRingData radialData(Player player) {
         Data data = read(player.getInventory().getItemInMainHand(), player);
@@ -216,6 +253,8 @@ final class SpellEquipmentService implements Listener {
         return new EquipmentRingData(data.instance, data.kind.display, entries, selectedEntry);
     }
 
+    int selectedOwnedIndex(Player player,String instance){var item=ownedEquipment(player,instance);return item==null?0:selectedSlots.index(player.getUniqueId(),instance,item.slots());}
+    boolean selectOwned(Player player,String instance,String circuitId){var item=ownedEquipment(player,instance);if(item==null)return false;for(int i=0;i<item.slots().size();i++){String entry=item.slots().get(i);if(entry.split("@",2)[0].equals(circuitId)&&validOwnedCircuit(player,entry)){selectedSlots.select(player.getUniqueId(),instance,item.slots(),i);return true;}}return false;}
     boolean selectRadial(Player player, String instance, String circuitId) {
         Data data = read(player.getInventory().getItemInMainHand(), player);
         if (data == null || data.slots.size() < 2 || !data.instance.equals(instance)) return false;
@@ -246,7 +285,10 @@ final class SpellEquipmentService implements Listener {
     }
 
     String manageEquipment(Player player, String instance, String action, String circuitId) {
-        ItemStack item = player.getInventory().getItemInMainHand(); Data data = read(item, player);
+        return manageItem(player,player.getInventory().getItemInMainHand(),instance,action,circuitId);
+    }
+    private String manageItem(Player player,ItemStack item,String instance,String action,String circuitId) {
+        Data data = read(item, player);
         if (data == null || !data.instance.equals(instance)) return "装備が変わったため操作を中止しました";
         List<String> slots = new ArrayList<>(data.slots); int stage = data.stage, stored = data.storedMana; String element = data.element;
         switch (action) {
@@ -275,12 +317,31 @@ final class SpellEquipmentService implements Listener {
             }
             case "element" -> {
                 if (data.kind != Kind.PHILOSOPHERS_STONE || stage < 3) return "属性変換は賢者の石の段階IIIからです";
-                element = nextElement(element);
+                String proposed=nextElement(element);
+                for(String entry:slots){if(!validOwnedCircuit(player,entry))return "保存術式を再登録してから変換してください";Circuit original=circuits.getCircuit(UUID.fromString(entry.split("@",2)[0])).orElseThrow();if(spells.compileEquipment(player,adapted(original,proposed,null))==null)return "変換後の術式が無効です。属性は変更していません";}
+                element = proposed;
             }
             default -> { return "不明な操作です"; }
         }
         write(item, data.kind, data.owner, data.instance, slots, stage, data.casts, stored, element);
         return "装備を更新しました";
+    }
+    Circuit selectedCircuit(Player player,String instance){var gear=ownedEquipment(player,instance);if(gear==null||gear.slots.isEmpty())return null;String entry=gear.slots.get(selectedOwnedIndex(player,instance));if(!validOwnedCircuit(player,entry))return null;return circuits.getCircuit(UUID.fromString(entry.split("@",2)[0])).orElse(null);}
+    List<String> analyseOwned(Player player,String instance){List<String> issues=new ArrayList<>();var gear=ownedEquipment(player,instance);if(gear==null)return List.of("装備が見つかりません");for(String entry:gear.slots){if(!validOwnedCircuit(player,entry)){issues.add("所有者または保存Revisionが変わりました。再登録してください");continue;}Circuit source=circuits.getCircuit(UUID.fromString(entry.split("@",2)[0])).orElseThrow();Circuit effective=attributeCircuit(player,instance,source);if(spells.compileEquipment(player,effective)==null)issues.add(source.name()+": 接続・権限・負荷・属性の検証に失敗");}return issues;}
+    double[] analysedCost(Player player,String instance){var gear=ownedEquipment(player,instance);double manaCost=0,runtime=0;if(gear!=null)for(String entry:gear.slots){if(!validOwnedCircuit(player,entry))continue;var c=circuits.getCircuit(UUID.fromString(entry.split("@",2)[0])).orElse(null);var compiled=spells.compileEquipment(player,attributeCircuit(player,instance,c));if(compiled!=null){manaCost+=compiled.manaCost();runtime+=compiled.runtimeCost();}}return new double[]{manaCost,runtime};}
+    void transferCircuit(Player player,String sourceId,String targetId){
+      var source=ownedEquipment(player,sourceId);var target=ownedEquipment(player,targetId);if(source==null||target==null||sourceId.equals(targetId)||!source.kind.equals("PHILOSOPHERS_STONE")||source.stage<2)throw new IllegalArgumentException("段階II以上の賢者の石と別の所有装備を選択してください");
+      Circuit circuit=selectedCircuit(player,sourceId);if(circuit==null)throw new IllegalArgumentException("転写する術式がありません");
+      Data from=read(source.item,player),to=read(target.item,player);if(from==null||to==null)throw new IllegalArgumentException("装備が変わりました");var targetSlots=new ArrayList<>(to.slots);if(targetSlots.stream().anyMatch(e->e.startsWith(circuit.circuitId()+"@")))throw new IllegalArgumentException("転写先に同じ術式があります");if(targetSlots.size()>=capacity(to.kind,to.stage))throw new IllegalArgumentException("転写先の術式枠が満杯です");
+      var sourceSlots=new ArrayList<>(from.slots);sourceSlots.removeIf(e->e.startsWith(circuit.circuitId()+"@"));targetSlots.add(circuit.circuitId()+"@"+circuit.revision());
+      ItemStack fromCopy=source.item.clone(),toCopy=target.item.clone();write(fromCopy,from.kind,from.owner,from.instance,sourceSlots,from.stage,from.casts,from.storedMana,from.element);write(toCopy,to.kind,to.owner,to.instance,targetSlots,to.stage,to.casts,to.storedMana,to.element);
+      // Prepare both signed records before touching either actual item.
+      source.item.setItemMeta(fromCopy.getItemMeta());target.item.setItemMeta(toCopy.getItemMeta());
+    }
+    void giveOwned(Player player,String instance,Player target){if(target==null||target==player||!target.isOnline())throw new IllegalArgumentException("別のオンラインプレイヤーを指定してください");var gear=ownedEquipment(player,instance);if(gear==null)throw new IllegalArgumentException("装備が見つかりません");if(gear.kind.equals("SWORD")){swords.giveEmpty(player,gear,target,database);return;}if(database.equipmentValue(player.getUniqueId(),instance,"cage").isPresent())throw new IllegalArgumentException("保管中の召喚体を解放してから譲渡してください");if(!gear.slots.isEmpty())throw new IllegalArgumentException("私有術式を保護するため登録を解除してください。術式の譲渡には創造欠片を使えます");int targetSlot=target.getInventory().firstEmpty();if(targetSlot<0)throw new IllegalArgumentException("相手のインベントリが満杯です");Data data=read(gear.item,player);if(data==null)throw new IllegalArgumentException("装備が変わりました");int fromSlot=-1;for(int i=0;i<player.getInventory().getSize();i++){ItemStack found=player.getInventory().getItem(i);if(found!=null&&found.isSimilar(gear.item)){fromSlot=i;break;}}if(fromSlot<0)throw new IllegalArgumentException("装備が移動しました");ItemStack output=gear.item.clone();write(output,data.kind,target.getUniqueId(),data.instance,List.of(),data.stage,data.casts,data.storedMana,data.element);if(!database.transferEquipment(instance,player.getUniqueId(),target.getUniqueId()))throw new IllegalStateException("所有権が変わりました");player.getInventory().setItem(fromSlot,null);target.getInventory().setItem(targetSlot,output);target.sendMessage(Component.text(player.getName()+"さんから魔術装備を受け取りました",NamedTextColor.AQUA));}
+    void manufacture(Player player,String stoneId,String kindName){var source=ownedEquipment(player,stoneId);if(source==null||!source.kind.equals("PHILOSOPHERS_STONE")||source.stage<2)throw new IllegalArgumentException("製造は段階IIからです");Kind kind;try{kind=Kind.valueOf(kindName.toUpperCase(java.util.Locale.ROOT));}catch(RuntimeException error){throw new IllegalArgumentException("装備種別が不正です");}if(kind==Kind.PHILOSOPHERS_STONE||kind.name().startsWith("ADMIN")||kind.name().equals("DEBUG_WAND"))throw new IllegalArgumentException("この装備は製造できません");
+      if(player.getInventory().firstEmpty()<0||!hasMaterial(player,Material.AMETHYST_SHARD,8)||!hasMaterial(player,Material.NETHERITE_INGOT,1)||mana.current(player)<200)throw new IllegalArgumentException("空き枠、アメジストの欠片×8、ネザライトインゴット×1、200MPが必要です");
+      ItemStack output=create(player,kind,1);if(!mana.consume(player,200))throw new IllegalArgumentException("予約分を除くMPが不足しています");consumeMaterial(player,Material.AMETHYST_SHARD,8);consumeMaterial(player,Material.NETHERITE_INGOT,1);player.getInventory().addItem(output);
     }
     record EquipmentView(String instanceId, String equipmentName, String kind, int stage, int capacity,
                          int storedMana, int manaCapacity, String element, List<RingEntry> bound, List<RingEntry> available, String message) {}
@@ -406,11 +467,12 @@ final class SpellEquipmentService implements Listener {
         player.getInventory().addItem(stone).values().forEach(drop -> player.getWorld().dropItemNaturally(player.getLocation(), drop));
         player.closeInventory(); player.sendMessage(Component.text("Raw Philosopher's Stoneを錬成しました。石の性質: " + nature, NamedTextColor.LIGHT_PURPLE)); player.playSound(player.getLocation(), Sound.BLOCK_BEACON_ACTIVATE, 1f, 0.8f);
     }
-    private static boolean hasMaterial(Player player, Material material, int amount) { int total = 0; for (ItemStack item : player.getInventory().getStorageContents()) if (item != null && item.getType() == material) total += item.getAmount(); return total >= amount; }
-    private static void consumeMaterial(Player player, Material material, int amount) { for (int slot = 0; slot < player.getInventory().getStorageContents().length && amount > 0; slot++) { ItemStack item = player.getInventory().getItem(slot); if (item == null || item.getType() != material) continue; int take = Math.min(amount, item.getAmount()); item.setAmount(item.getAmount() - take); amount -= take; } }
+    private static boolean hasMaterial(Player player, Material material, int amount) { int total = 0; for (ItemStack item : player.getInventory().getStorageContents()) if (item != null && item.getType() == material && !item.hasItemMeta()) total += item.getAmount(); return total >= amount; }
+    private static void consumeMaterial(Player player, Material material, int amount) { for (int slot = 0; slot < player.getInventory().getStorageContents().length && amount > 0; slot++) { ItemStack item = player.getInventory().getItem(slot); if (item == null || item.getType() != material || item.hasItemMeta()) continue; int take = Math.min(amount, item.getAmount()); item.setAmount(item.getAmount() - take); amount -= take; } }
     private static ItemStack button(Material material, String title, String line1, String line2) { ItemStack item = new ItemStack(material); ItemMeta meta = item.getItemMeta(); meta.displayName(Component.text(title, NamedTextColor.GOLD)); meta.lore(List.of(Component.text(line1, NamedTextColor.GRAY), Component.text(line2, NamedTextColor.YELLOW))); item.setItemMeta(meta); return item; }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false) public void interact(PlayerInteractEvent event) {
+        if(runtime!=null&&runtime.interact(event))return;
         if (event.getHand() != EquipmentSlot.HAND) return;
         Player player = event.getPlayer(); ItemStack item = player.getInventory().getItemInMainHand(); Data data = read(item, player); if (data == null) return;
         if ((data.kind == Kind.ORB || data.kind == Kind.TOTEM) && !player.isSneaking()) {
@@ -490,6 +552,7 @@ final class SpellEquipmentService implements Listener {
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true) public void ringDamage(EntityDamageEvent event) {
+        if(runtime!=null)return;
         if (!(event.getEntity() instanceof Player player)) return;
         firePassive(player, player.getInventory().getItemInOffHand(), "DAMAGE_TAKEN");
         firePassive(player, player.getInventory().getChestplate(), "DAMAGE_TAKEN");
@@ -497,16 +560,19 @@ final class SpellEquipmentService implements Listener {
     }
 
     @EventHandler public void bowShoot(EntityShootBowEvent event) {
+        if(runtime!=null)return;
         if (!(event.getEntity() instanceof Player player)) return; Data data = read(event.getBow(), player); if (data == null || data.kind != Kind.BOW || data.slots.isEmpty()) return;
         int selected = selectedSlots.index(player.getUniqueId(), data.instance, data.slots); bowCasts.put(event.getProjectile().getUniqueId(), new BowCast(player.getUniqueId(), data.slots.get(selected)));
     }
 
     @EventHandler public void bowHit(ProjectileHitEvent event) {
+        if(runtime!=null)return;
         BowCast pending = bowCasts.remove(event.getEntity().getUniqueId()); if (pending == null) return;
         Player player = Bukkit.getPlayer(pending.owner); if (player == null) return; castEntry(player, pending.entry, "PROJECTILE_HIT");
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true) public void bladeHit(EntityDamageByEntityEvent event) {
+        if(runtime!=null)return;
         if (!(event.getDamager() instanceof Player player)) return; Data data = read(player.getInventory().getItemInMainHand(), player);
         if (data == null || !(data.kind == Kind.DAGGER || data.kind == Kind.SCYTHE || data.kind == Kind.GAUNTLET) || data.slots.isEmpty()) return;
         String key = player.getUniqueId() + ":BLADE"; long now = System.currentTimeMillis(); if (now < passiveCooldowns.getOrDefault(key, 0L)) return; passiveCooldowns.put(key, now + (data.kind == Kind.GAUNTLET ? 600L : data.kind == Kind.DAGGER ? 1500L : 4000L));
@@ -537,6 +603,7 @@ final class SpellEquipmentService implements Listener {
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true) public void bootsLand(PlayerMoveEvent event) {
+        if(runtime!=null)return;
         Player player = event.getPlayer(); if (event.getTo() == null || event.getFrom().getY() == event.getTo().getY() || !player.isOnGround() || player.getFallDistance() < 2) return;
         firePassive(player, player.getInventory().getBoots(), "LAND");
     }
@@ -617,6 +684,7 @@ final class SpellEquipmentService implements Listener {
             Kind kind = Kind.parse(kindRaw); UUID owner = UUID.fromString(ownerRaw); if (!owner.equals(player.getUniqueId())) return null;
             List<String> slots = slotsRaw.isBlank() ? new ArrayList<>() : new ArrayList<>(List.of(slotsRaw.split(",")));
             if (stage < 1 || stage > 5 || stored < 0 || stored > stoneCapacity(stage) || !ELEMENTS.contains(element) || slots.size() > capacity(kind, stage) || !integrity.verifyPayload(sig, "spell-equipment-v2", SCHEMA, kind, owner, instance, slotsRaw, stage, casts, stored, element)) return null;
+            if(database!=null&&!database.ownsEquipment(instance,owner))return null;
             return new Data(kind, owner, instance, slots, stage, casts, stored, element);
         } catch (RuntimeException ignored) { return null; }
     }
@@ -628,7 +696,9 @@ final class SpellEquipmentService implements Listener {
         pdc.set(storedManaKey, PersistentDataType.INTEGER, stored); pdc.set(elementKey, PersistentDataType.STRING, element);
         pdc.set(signatureKey, PersistentDataType.STRING, signature(kind, owner, instance, slotsRaw, stage, casts, stored, element));
         meta.displayName(Component.text(kind == Kind.PHILOSOPHERS_STONE ? stageName(stage) : kind.display, NamedTextColor.AQUA));
-        List<Component> lore = new ArrayList<>(); lore.add(Component.text("右クリック: 登録術式を発動", NamedTextColor.GRAY)); lore.add(Component.text("Shift + 右クリック: 術式を登録", NamedTextColor.YELLOW));
+        var definition=net.monacraft.spellforge.equipment.EquipmentDefinitions.get(kind.name());
+        List<Component> lore = new ArrayList<>();lore.add(Component.text(definition.name()+" / "+definition.role(),NamedTextColor.AQUA));
+        String controls=switch(kind){case STAFF->"右長押し: 充填 / 離す: 発動";case GRIMOIRE->"右: 選択術式 / Shift+右: 選択・連携";case ORB,TOTEM,RITUAL_TABLET,TALISMAN->"右: 追従・設置 / 左: 回収";case RING,AMULET->"オフハンドか魔導装備枠で条件発動";case SHIELD,MIRROR->"正面防御成功時に反応";case BOOTS,HELMET,CHESTPLATE,LEGGINGS->"装着中に設定条件で自動発動";case BRACELET->"左: 位置記録 / 右: 安全な場所へ帰還";case BOW->"発射・着弾ごとに登録術式を発動";case DAGGER,SCYTHE,GAUNTLET->"近接命中: 術式連動 / 右: 魔術";default->"右: 選択術式 / 左: 術式切替";};lore.add(Component.text(controls,NamedTextColor.GRAY));lore.add(Component.text("Shift+右 /magicequip: 装備設定",NamedTextColor.YELLOW));lore.add(Component.text("魔石枠: "+definition.stones()+" / 条件: "+String.join(",",definition.triggers()),NamedTextColor.DARK_AQUA));
         lore.add(Component.text("術式枠: " + slots.size() + " / " + capacity(kind, stage), NamedTextColor.DARK_AQUA));
         if (kind == Kind.PHILOSOPHERS_STONE) { lore.add(Component.text("成長: " + casts + " 回発動", NamedTextColor.LIGHT_PURPLE)); lore.add(Component.text("蓄積MP: " + stored + "/" + stoneCapacity(stage) + " | 属性: " + element, NamedTextColor.GOLD)); }
         for (int i = 0; i < slots.size(); i++) { String[] part = slots.get(i).split("@", 2); try { Circuit circuit = circuits.getCircuit(UUID.fromString(part[0])).orElse(null); if (circuit != null) lore.add(Component.text((i + 1) + ". " + circuit.name(), NamedTextColor.GRAY)); } catch (RuntimeException ignored) { } }
@@ -637,7 +707,7 @@ final class SpellEquipmentService implements Listener {
 
     private String signature(Kind kind, UUID owner, String instance, String slots, int stage, int casts, int stored, String element) { return integrity.signPayload("spell-equipment-v2", SCHEMA, kind, owner, instance, slots, stage, casts, stored, element); }
     private String circuitName(String entry) { try { return circuits.getCircuit(UUID.fromString(entry.split("@", 2)[0])).map(Circuit::name).orElse("不明な術式"); } catch (RuntimeException ignored) { return "不明な術式"; } }
-    private static int capacity(Kind kind, int stage) { return kind != Kind.PHILOSOPHERS_STONE ? kind.maxSlots : switch (stage) { case 1 -> 0; case 2 -> 1; case 3 -> 2; case 4 -> 3; default -> 5; }; }
+    private static int capacity(Kind kind, int stage) { return net.monacraft.spellforge.equipment.EquipmentDefinitions.circuits(kind.name(),stage); }
     private static int stoneCapacity(int stage) { return Math.min(5000, Math.max(0, stage) * 1000); }
     private static int grownStage(int current, int stored) { int stage = current; while (stage < 5 && stored >= stage * 1000) stage++; return stage; }
     private static String nextElement(String current) { int index = ELEMENTS.indexOf(current); return ELEMENTS.get((index + 1) % ELEMENTS.size()); }

@@ -118,15 +118,18 @@ final class ArcCoreService {
      */
     boolean executeFlow(Player player, Circuit circuit, CompiledSpell compiled, String trigger,
                         Consumer<FlowResult> completion) {
+        return executeFlow(player,circuit,compiled,trigger,Map.of(),completion);
+    }
+    boolean executeFlow(Player player,Circuit circuit,CompiledSpell compiled,String trigger,Map<String,Double> equipmentInputs,Consumer<FlowResult> completion) {
         List<CircuitNode> cores = reachableCores(circuit, compiled, trigger);
         if (cores.isEmpty()) return false;
         if (!enabled) { completion.accept(new FlowResult(false, "DISABLED", Map.of())); return true; }
-        executeNext(player, circuit, cores, 0, Map.of(), completion);
+        executeNext(player, circuit, cores, 0, Map.of(), Map.copyOf(equipmentInputs), completion);
         return true;
     }
 
     private void executeNext(Player player, Circuit circuit, List<CircuitNode> cores, int index,
-                             Map<UUID, Map<String, Object>> nodeOutputs, Consumer<FlowResult> completion) {
+                             Map<UUID, Map<String, Object>> nodeOutputs,Map<String,Double> equipmentInputs, Consumer<FlowResult> completion) {
         if (index >= cores.size()) {
             Map<String, Object> last = cores.isEmpty() ? Map.of() : nodeOutputs.getOrDefault(cores.getLast().nodeId(), Map.of());
             completion.accept(new FlowResult(true, "SUCCESS", last)); return;
@@ -150,7 +153,9 @@ final class ArcCoreService {
         int level = Math.max(1, Math.min(5, node.level()));
         cooldownUntil.put(key, now + cooldown[level] * 50L);
         activeGlobal++; activeByPlayer.merge(player.getUniqueId(), 1, Integer::sum);
-        Map<String, Object> inputs = inputs(player, circuit, node, nodeOutputs);
+        Map<String, Object> inputs = new LinkedHashMap<>(inputs(player, circuit, node, nodeOutputs));
+        equipmentInputs.forEach((inputName,value)->inputs.put("equipment_"+inputName,value));
+        String input=node.parameters().get("equipment_input");if(input!=null&&equipmentInputs.containsKey(input))inputs.put("number_in",equipmentInputs.get(input));
         ArcRuntimeService.CoreCastOutcome result = runtime.castCore(player, revision, fuel[level], effects[level], inputs,
                 productionEffects, (success, code, value) -> {
                     activeGlobal = Math.max(0, activeGlobal - 1);
@@ -161,7 +166,7 @@ final class ArcCoreService {
                     Map<String, Object> outputs = outputs(value);
                     Map<UUID, Map<String, Object>> updated = new LinkedHashMap<>(nodeOutputs);
                     updated.put(node.nodeId(), outputs);
-                    executeNext(player, circuit, cores, index + 1, Map.copyOf(updated), completion);
+                    executeNext(player, circuit, cores, index + 1, Map.copyOf(updated),equipmentInputs, completion);
                 });
         if (!result.accepted()) {
             activeGlobal = Math.max(0, activeGlobal - 1);

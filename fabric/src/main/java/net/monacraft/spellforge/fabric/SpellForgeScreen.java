@@ -98,6 +98,9 @@ public final class SpellForgeScreen extends Screen {
     private boolean playing;
     private boolean initialViewFitted;
     private Circuit circuit;
+    boolean resumes(Circuit incoming){return circuit.circuitId().equals(incoming.circuitId())&&circuit.revision()==incoming.revision();}
+    boolean hasUnsavedEdits(){return !MonaSpellForgeClient.json(circuit).equals(savedSnapshot);}
+
     private boolean desktopWritePending;
     private Circuit desktopDirtyCircuit;
     private String desktopDirtySaved;
@@ -156,7 +159,7 @@ public final class SpellForgeScreen extends Screen {
             windows = new WorkbenchWindows(width, height, vr); WorkbenchPreferences.load(windows);
         } else windows.viewport(width, height);
         windowWidgets.clear(); dockWidgets.clear(); nameBox = null; searchBox = null; operatorManaBox = null;
-        int dockWidth = Math.max(24, (width - 16 - 8 * 4) / 9), dx = 8;
+        int dockWidth = Math.max(24, (width - 16 - 9 * 4) / 10), dx = 8;
         for (Panel panel : Panel.values()) {
             String label = (windows.window(panel).visible ? "● " : "") + panel.title;
             dockButton(label, dx, dockWidth, () -> { windows.toggle(panel); persistLayout(); rebuildWidgets(); }); dx += dockWidth + 4;
@@ -164,6 +167,7 @@ public final class SpellForgeScreen extends Screen {
         dockButton("命名", dx, dockWidth, () -> minecraft.setScreen(new SpellNameScreen(this, circuit, token))); dx += dockWidth + 4;
         dockButton("プレイ", dx, dockWidth, this::enterPlay); dx += dockWidth + 4;
         dockButton("3画面", dx, dockWidth, () -> { MonaSpellForgeClient.keepWorkbench(this); DesktopWorkspaceBridge.open(this); enterPlay(); }); dx += dockWidth + 4;
+        dockButton("装備へ", dx, dockWidth, () -> { MonaSpellForgeClient.keepWorkbench(this); MonaSpellForgeClient.openMagicEquipment(); }); dx += dockWidth + 4;
         dockButton("整列", dx, dockWidth, () -> { windows.reset(); persistLayout(); rebuildWidgets(); });
         Rect controls = panelContent(Panel.CONTROLS);
         if (expanded(Panel.CONTROLS)) {

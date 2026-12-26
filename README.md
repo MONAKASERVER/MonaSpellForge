@@ -1,6 +1,8 @@
 # MonaSpellForge
 
-Paper alpha.28は `/msf equipmentrandom give <player>` と、魔術装備を持っている間の「選択魔術」アクションバー表示に対応しています。[魔術装備の操作・ガチャ設定](docs/magic-equipment-ja.md)。クライアントModの更新は不要です。
+Paper/Fabric alpha.29は、装備ごとの操作・発動条件と `/magicequip` の魔導装備画面を追加します。28種類の製造装備と既存の剣、共通魔石、装備セット、予約MP、共鳴、賢者の石の転写・錬成・欠片創造を管理できます。Fabricは水色半透明の専用画面とプレイヤーの3D表示、Modなし・統合版はチェストGUIです。[alpha.29の操作・仕様・更新と検証範囲](docs/magical-equipment-alpha29-ja.md)。
+
+以前のalpha.28で追加した `/msf equipmentrandom give <player>` と「選択魔術」アクションバーも維持しています。ランダム配布の対象は新装備を含め28種類で、既存の剣は含みません。[従来の装備操作・ガチャ設定](docs/magic-equipment-ja.md)。
 
 Fabric alpha.27は最大3モニターに対応しています。ゲーム内工房の「3画面」から、回路と欠片・詳細設定を2つの独立したOSウィンドウへ出せます。追加・配線・命名・設定変更はゲーム内と同期します。[使い方と検証範囲](docs/multi-monitor-ja.md)。クライアントのみの更新で、Paperの更新・サーバー再起動は不要です。
 
@@ -27,8 +29,8 @@ $env:JAVA_HOME='C:\path\to\jdk-25'
 
 成果物:
 
-- `paper/build/libs/MonaSpellForge-Paper-2.0.0-alpha.28.jar`
-- `fabric/build/libs/MonaSpellForge-Fabric-26.1.2-2.0.0-alpha.28.jar`
+- `paper/build/libs/MonaSpellForge-Paper-2.0.0-alpha.29.jar`
+- `fabric/build/libs/MonaSpellForge-Fabric-26.1.2-2.0.0-alpha.29.jar`
 
 Paper JARをサーバーの`plugins`へ、Fabric JARを各Javaクライアントの`mods`へ配置します。ModがないJava版・統合版は54スロットのサーバーGUIを利用できます。
 

@@ -32,8 +32,51 @@ final class SpellDatabase implements AutoCloseable {
         backfillEmbeddedFragments();
     }
 
+    private final Map<String,UUID> gearOwners=new HashMap<>();
+    synchronized boolean ownsEquipment(String instance,UUID owner){UUID.fromString(instance);UUID known=gearOwners.get(instance);if(known!=null)return known.equals(owner);try(var add=connection.prepareStatement("INSERT OR IGNORE INTO magic_equipment_owners(instance_uuid,owner_uuid) VALUES(?,?)")){add.setString(1,instance);add.setString(2,owner.toString());add.executeUpdate();try(var q=connection.prepareStatement("SELECT owner_uuid FROM magic_equipment_owners WHERE instance_uuid=?")){q.setString(1,instance);try(var row=q.executeQuery()){if(!row.next())throw new IllegalStateException("Equipment ledger missing");UUID actual=UUID.fromString(row.getString(1));if(gearOwners.size()>=2048)gearOwners.clear();gearOwners.put(instance,actual);return owner.equals(actual);}}}catch(SQLException error){throw new IllegalStateException(error);}}
+    synchronized boolean transferEquipment(String instance,UUID from,UUID to){if(from.equals(to)||!ownsEquipment(instance,from))return false;try{connection.setAutoCommit(false);try{try(var update=connection.prepareStatement("UPDATE magic_equipment_owners SET owner_uuid=? WHERE instance_uuid=? AND owner_uuid=?")){update.setString(1,to.toString());update.setString(2,instance);update.setString(3,from.toString());if(update.executeUpdate()!=1){connection.rollback();return false;}}try(var values=connection.prepareStatement("UPDATE magic_equipment_runtime SET owner_uuid=? WHERE instance_uuid=? AND owner_uuid=?")){values.setString(1,to.toString());values.setString(2,instance);values.setString(3,from.toString());values.executeUpdate();}connection.commit();gearOwners.put(instance,to);return true;}catch(RuntimeException|SQLException error){connection.rollback();throw error;}finally{connection.setAutoCommit(true);}}catch(SQLException error){throw new IllegalStateException(error);}}
+    synchronized Optional<String> equipmentValue(UUID owner,String instance,String key){
+        UUID.fromString(instance);if(!key.matches("[a-z_]{1,40}"))throw new IllegalArgumentException("Invalid runtime key");
+        try(var select=connection.prepareStatement("SELECT value_json FROM magic_equipment_runtime WHERE owner_uuid=? AND instance_uuid=? AND data_key=?")){select.setString(1,owner.toString());select.setString(2,instance);select.setString(3,key);try(var result=select.executeQuery()){return result.next()?Optional.of(result.getString(1)):Optional.empty();}}
+        catch(SQLException error){throw new IllegalStateException(error);}
+    }
+    synchronized void equipmentValue(UUID owner,String instance,String key,String value){
+        UUID.fromString(instance);if(!key.matches("[a-z_]{1,40}")||value==null||value.length()>200000)throw new IllegalArgumentException("Invalid runtime value");
+        try(var save=connection.prepareStatement("INSERT INTO magic_equipment_runtime(owner_uuid,instance_uuid,data_key,value_json) VALUES(?,?,?,?) ON CONFLICT(owner_uuid,instance_uuid,data_key) DO UPDATE SET value_json=excluded.value_json")){save.setString(1,owner.toString());save.setString(2,instance);save.setString(3,key);save.setString(4,value);save.executeUpdate();}
+        catch(SQLException error){throw new IllegalStateException(error);}
+    }
+    synchronized Optional<String> takeEquipmentValue(UUID owner,String instance,String key){
+        UUID.fromString(instance);if(!key.matches("[a-z_]{1,40}"))throw new IllegalArgumentException("Invalid runtime key");
+        try(var take=connection.prepareStatement("DELETE FROM magic_equipment_runtime WHERE owner_uuid=? AND instance_uuid=? AND data_key=? RETURNING value_json")){take.setString(1,owner.toString());take.setString(2,instance);take.setString(3,key);try(var result=take.executeQuery()){return result.next()?Optional.of(result.getString(1)):Optional.empty();}}
+        catch(SQLException error){throw new IllegalStateException(error);}
+    }
+
+    record MagicStateRecord(long revision,net.monacraft.spellforge.equipment.MagicEquipmentState state) {}
+    synchronized MagicStateRecord magicEquipment(UUID owner) {
+        try(PreparedStatement select=connection.prepareStatement("SELECT revision,state_json FROM magic_equipment_state WHERE owner_uuid=?")) {
+            select.setString(1,owner.toString());try(ResultSet result=select.executeQuery()) {
+                if(!result.next())return new MagicStateRecord(0,net.monacraft.spellforge.equipment.MagicEquipmentState.empty());
+                return new MagicStateRecord(result.getLong(1),gson.fromJson(result.getString(2),net.monacraft.spellforge.equipment.MagicEquipmentState.class));
+            }
+        }catch(SQLException error){throw new IllegalStateException(error);}
+    }
+    synchronized MagicStateRecord saveMagicEquipment(UUID owner,long expected,net.monacraft.spellforge.equipment.MagicEquipmentState state) {
+        Objects.requireNonNull(state);String json=gson.toJson(state);if(json.length()>200000)throw new IllegalArgumentException("装備設定が大きすぎます");
+        try {connection.setAutoCommit(false);try {
+            long actual=magicEquipment(owner).revision();if(actual!=expected)throw new OptimisticConflict(actual);
+            try(PreparedStatement save=connection.prepareStatement("INSERT INTO magic_equipment_state(owner_uuid,revision,state_json,updated_at) VALUES(?,?,?,?) ON CONFLICT(owner_uuid) DO UPDATE SET revision=excluded.revision,state_json=excluded.state_json,updated_at=excluded.updated_at")) {
+                save.setString(1,owner.toString());save.setLong(2,actual+1);save.setString(3,json);save.setLong(4,System.currentTimeMillis());save.executeUpdate();
+            }
+            connection.commit();return new MagicStateRecord(actual+1,state);
+        }catch(RuntimeException|SQLException error){connection.rollback();throw error;}finally{connection.setAutoCommit(true);}}
+        catch(SQLException error){throw new IllegalStateException(error);}
+    }
+
     private void migrate() throws SQLException {
         try (Statement statement = connection.createStatement()) {
+            statement.executeUpdate("CREATE TABLE IF NOT EXISTS magic_equipment_owners(instance_uuid TEXT PRIMARY KEY,owner_uuid TEXT NOT NULL)");
+            statement.executeUpdate("CREATE TABLE IF NOT EXISTS magic_equipment_runtime(owner_uuid TEXT NOT NULL,instance_uuid TEXT NOT NULL,data_key TEXT NOT NULL,value_json TEXT NOT NULL,PRIMARY KEY(owner_uuid,instance_uuid,data_key))");
+            statement.executeUpdate("CREATE TABLE IF NOT EXISTS magic_equipment_state(owner_uuid TEXT PRIMARY KEY, revision INTEGER NOT NULL, state_json TEXT NOT NULL, updated_at INTEGER NOT NULL)");
             statement.executeUpdate("CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)");
             statement.executeUpdate("""
                 CREATE TABLE IF NOT EXISTS fragment_issuance(
@@ -67,6 +110,9 @@ final class SpellDatabase implements AutoCloseable {
                   issued_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
                 )""");
             statement.executeUpdate("CREATE INDEX IF NOT EXISTS neutral_stones_owner_idx ON neutral_stones(owner_uuid, updated_at DESC)");
+            statement.executeUpdate("CREATE TABLE IF NOT EXISTS neutral_stone_locks(instance_uuid TEXT PRIMARY KEY,owner_uuid TEXT NOT NULL,token TEXT NOT NULL,expected_uses INTEGER NOT NULL,FOREIGN KEY(instance_uuid) REFERENCES neutral_stones(instance_uuid))");
+            statement.executeUpdate("DELETE FROM neutral_stone_locks");
+
             statement.executeUpdate("""
                 CREATE TABLE IF NOT EXISTS stored_fragments(
                   instance_uuid TEXT PRIMARY KEY, owner_uuid TEXT NOT NULL, fragment_id TEXT NOT NULL,
@@ -518,6 +564,24 @@ final class SpellDatabase implements AutoCloseable {
         }
     }
 
+    record SocketReservation(UUID instance,int uses){}
+    synchronized boolean neutralStoneLocked(UUID instance){try(var q=connection.prepareStatement("SELECT 1 FROM neutral_stone_locks WHERE instance_uuid=?")){q.setString(1,instance.toString());try(var r=q.executeQuery()){return r.next();}}catch(SQLException error){throw new IllegalStateException(error);}}
+    synchronized boolean reserveSocketStones(UUID owner,UUID token,List<SocketReservation> stones){
+        if(stones.size()>3||stones.stream().map(SocketReservation::instance).distinct().count()!=stones.size())throw new IllegalArgumentException("Invalid socket reservation");
+        try{connection.setAutoCommit(false);try{for(var stone:stones){try(var insert=connection.prepareStatement("INSERT INTO neutral_stone_locks(instance_uuid,owner_uuid,token,expected_uses) SELECT instance_uuid,owner_uuid,?,uses_remaining FROM neutral_stones WHERE instance_uuid=? AND owner_uuid=? AND uses_remaining=? AND uses_remaining>0 AND NOT EXISTS(SELECT 1 FROM neutral_stone_locks l WHERE l.instance_uuid=neutral_stones.instance_uuid)")){insert.setString(1,token.toString());insert.setString(2,stone.instance().toString());insert.setString(3,owner.toString());insert.setInt(4,stone.uses());if(insert.executeUpdate()!=1){connection.rollback();return false;}}}connection.commit();return true;}catch(RuntimeException|SQLException error){connection.rollback();throw error;}finally{connection.setAutoCommit(true);}}catch(SQLException error){throw new IllegalStateException(error);}
+    }
+    synchronized void releaseSocketStones(UUID owner,UUID token){try(var clear=connection.prepareStatement("DELETE FROM neutral_stone_locks WHERE owner_uuid=? AND token=?")){clear.setString(1,owner.toString());clear.setString(2,token.toString());clear.executeUpdate();}catch(SQLException error){throw new IllegalStateException(error);}}
+    synchronized double equipmentEnergy(UUID owner,String instance){double value=Double.parseDouble(equipmentValue(owner,instance,"energy").orElse("0"));if(!Double.isFinite(value)||value<0||value>1000000)throw new IllegalStateException("Invalid equipment energy");return value;}
+    synchronized boolean adjustEquipmentEnergy(UUID owner,String instance,double delta,double capacity){if(!Double.isFinite(delta)||!Double.isFinite(capacity)||capacity<0||capacity>1000000)throw new IllegalArgumentException("Invalid energy change");double current=equipmentEnergy(owner,instance),next=current+delta;if(next<-.000001||next>capacity+.000001)return false;equipmentValue(owner,instance,"energy",Double.toString(Math.max(0,next)));return true;}
+    synchronized void settleSocketStones(UUID owner,UUID token,Map<UUID,Integer> consumed,String equipment,Double expectedEnergy,Double newEnergy){
+        if(consumed.size()>3||consumed.values().stream().anyMatch(n->n<0||n>20))throw new IllegalArgumentException("Invalid socket consumption");
+        try{connection.setAutoCommit(false);try{Map<UUID,Integer> locked=new HashMap<>();try(var q=connection.prepareStatement("SELECT instance_uuid,expected_uses FROM neutral_stone_locks WHERE owner_uuid=? AND token=?")){q.setString(1,owner.toString());q.setString(2,token.toString());try(var r=q.executeQuery()){while(r.next())locked.put(UUID.fromString(r.getString(1)),r.getInt(2));}}
+            for(var entry:consumed.entrySet()){Integer expected=locked.get(entry.getKey());if(expected==null||entry.getValue()>expected)throw new IllegalStateException("魔石の予約が変わっています");if(entry.getValue()==0)continue;try(var q=connection.prepareStatement("UPDATE neutral_stones SET uses_remaining=uses_remaining-?,updated_at=? WHERE instance_uuid=? AND owner_uuid=? AND uses_remaining=?")){q.setInt(1,entry.getValue());q.setLong(2,System.currentTimeMillis());q.setString(3,entry.getKey().toString());q.setString(4,owner.toString());q.setInt(5,expected);if(q.executeUpdate()!=1)throw new IllegalStateException("魔石の残量が変わっています");}}
+            if(expectedEnergy!=null){if(newEnergy==null||!Double.isFinite(newEnergy)||newEnergy<0||newEnergy>1000000||Math.abs(equipmentEnergy(owner,equipment)-expectedEnergy)>.000001)throw new IllegalStateException("蓄積MPが変わっています");equipmentValue(owner,equipment,"energy",Double.toString(newEnergy));}
+            releaseSocketStones(owner,token);connection.commit();
+        }catch(RuntimeException|SQLException error){connection.rollback();throw error;}finally{connection.setAutoCommit(true);}}catch(SQLException error){throw new IllegalStateException(error);}
+    }
+
     synchronized void registerNeutralStone(UUID instanceId, UUID ownerId, int uses, String issuer, long issuedAt) {
         try (PreparedStatement statement = connection.prepareStatement("""
                 INSERT INTO neutral_stones(instance_uuid,owner_uuid,circuit_uuid,circuit_revision,circuit_json,
@@ -572,7 +636,7 @@ final class SpellDatabase implements AutoCloseable {
     synchronized boolean bindNeutralStone(UUID instanceId, UUID ownerId, Circuit circuit) {
         try (PreparedStatement statement = connection.prepareStatement("""
                 UPDATE neutral_stones SET circuit_uuid=?,circuit_revision=?,circuit_json=?,updated_at=?
-                WHERE instance_uuid=? AND owner_uuid=? AND circuit_uuid IS NULL AND uses_remaining>0""")) {
+                WHERE instance_uuid=? AND owner_uuid=? AND circuit_uuid IS NULL AND uses_remaining>0 AND NOT EXISTS(SELECT 1 FROM neutral_stone_locks l WHERE l.instance_uuid=neutral_stones.instance_uuid)""")) {
             statement.setString(1, circuit.circuitId().toString());
             statement.setLong(2, circuit.revision());
             statement.setString(3, gson.toJson(circuit));
@@ -587,7 +651,7 @@ final class SpellDatabase implements AutoCloseable {
         if (previousOwner.equals(newOwner) || expectedUses < 1) return previousOwner.equals(newOwner);
         try (PreparedStatement statement = connection.prepareStatement("""
                 UPDATE neutral_stones SET owner_uuid=?,updated_at=?
-                WHERE instance_uuid=? AND owner_uuid=? AND uses_remaining=?""")) {
+                WHERE instance_uuid=? AND owner_uuid=? AND uses_remaining=? AND NOT EXISTS(SELECT 1 FROM neutral_stone_locks l WHERE l.instance_uuid=neutral_stones.instance_uuid)""")) {
             statement.setString(1, newOwner.toString());
             statement.setLong(2, System.currentTimeMillis());
             statement.setString(3, instanceId.toString());
@@ -601,7 +665,7 @@ final class SpellDatabase implements AutoCloseable {
         if (expectedUses < 1) return false;
         try (PreparedStatement statement = connection.prepareStatement("""
                 UPDATE neutral_stones SET uses_remaining=uses_remaining-1,updated_at=?
-                WHERE instance_uuid=? AND owner_uuid=? AND uses_remaining=? AND circuit_uuid IS NOT NULL""")) {
+                WHERE instance_uuid=? AND owner_uuid=? AND uses_remaining=? AND NOT EXISTS(SELECT 1 FROM neutral_stone_locks l WHERE l.instance_uuid=neutral_stones.instance_uuid)""")) {
             statement.setLong(1, System.currentTimeMillis());
             statement.setString(2, instanceId.toString());
             statement.setString(3, ownerId.toString());

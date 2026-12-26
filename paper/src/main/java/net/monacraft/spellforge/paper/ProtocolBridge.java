@@ -41,6 +41,8 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
     private final DefaultSpellService spells;
     private final ArcSysService arcSys;
     private final SpellEquipmentService equipment;
+    private MagicEquipmentService magicEquipment;
+    private final Set<UUID> magicClients = ConcurrentHashMap.newKeySet();
     private final Gson gson = new GsonBuilder()
             .registerTypeAdapter(Instant.class, (com.google.gson.JsonSerializer<Instant>)
                     (value, type, context) -> new com.google.gson.JsonPrimitive(value.toEpochMilli()))
@@ -74,6 +76,19 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
         this.equipment = equipment;
     }
 
+    void attachMagicEquipment(MagicEquipmentService service){magicEquipment=service;}
+    boolean openMagicEquipment(Player player){return openMagicEquipmentDetail(player,"");}
+    boolean openMagicEquipmentDetail(Player player,String instance){
+        if(magicEquipment==null||!magicClients.contains(player.getUniqueId())||!player.getListeningPluginChannels().contains(CHANNEL))return false;
+        String token=sessions.computeIfAbsent(player.getUniqueId(),id->UUID.randomUUID().toString());
+        player.closeInventory();send(player,new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.MAGIC_EQUIP_OPEN,UUID.randomUUID(),token,null,0,instance));return true;
+    }
+    boolean openOwnedEditor(Player player,UUID circuitId){
+        Circuit circuit=circuits.getCircuit(circuitId).filter(c->c.ownerId().equals(player.getUniqueId())).orElse(null);if(circuit==null)return false;
+        if(!player.getListeningPluginChannels().contains(CHANNEL))return false;
+        String token=sessions.computeIfAbsent(player.getUniqueId(),id->UUID.randomUUID().toString());openCircuit(player,token,circuit);return true;
+    }
+
     boolean openModEditor(Player player) {
         if (!player.getListeningPluginChannels().contains(CHANNEL)) return false;
         String token = UUID.randomUUID().toString();
@@ -89,7 +104,7 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         UUID playerId = event.getPlayer().getUniqueId();
-        sessions.remove(playerId);
+        sessions.remove(playerId);magicClients.remove(playerId);
         rates.remove(playerId);
         clientFragmentCatalog.remove(playerId);
     }
@@ -103,6 +118,7 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
                 String hello = frame.payload() == null ? "" : frame.payload();
                 clientFragmentCatalog.put(player.getUniqueId(), hello.contains("fragments=210") ? 210 : hello.contains("fragments=107") ? 107
                         : hello.contains("fragments=95") ? 95 : 73);
+                if(hello.contains("magic-equipment=1"))magicClients.add(player.getUniqueId());else magicClients.remove(player.getUniqueId());
                 String helloToken = UUID.randomUUID().toString();
                 sessions.put(player.getUniqueId(), helloToken);
                 send(player, new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.HELLO_ACK, frame.requestId(),
@@ -114,6 +130,14 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
             if (token == null || !token.equals(frame.sessionToken())) {
                 error(player, frame, "INVALID_SESSION");
                 return;
+            }
+
+            if(frame.type()==SpellForgeProtocol.Type.MAGIC_EQUIP_REQ||frame.type()==SpellForgeProtocol.Type.MAGIC_EQUIP_ACTION){
+                if(magicEquipment==null||!magicClients.contains(player.getUniqueId())){error(player,frame,"MAGIC_EQUIPMENT_UNAVAILABLE");return;}
+                com.google.gson.JsonObject request=frame.payload().isBlank()?new com.google.gson.JsonObject():com.google.gson.JsonParser.parseString(frame.payload()).getAsJsonObject();
+                String message="";if(frame.type()==SpellForgeProtocol.Type.MAGIC_EQUIP_ACTION)message=magicEquipment.action(player,request);
+                String instance=MagicEquipmentService.text(request,"instance");int page=request.has("page")?request.get("page").getAsInt():0;
+                send(player,new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.MAGIC_EQUIP_DATA,frame.requestId(),token,null,0,magicEquipment.snapshot(player,instance,page,request.has("limit")?request.get("limit").getAsInt():18,message).toString()));return;
             }
 
             if (frame.type() == SpellForgeProtocol.Type.ARC_REQUEST) {

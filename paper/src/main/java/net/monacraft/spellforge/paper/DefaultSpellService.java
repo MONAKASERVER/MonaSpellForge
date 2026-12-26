@@ -59,6 +59,24 @@ final class DefaultSpellService implements SpellService {
     private final Map<String, Boolean> latchedSignals = new ConcurrentHashMap<>();
     private final Map<UUID, Integer> damageAbsorptionLevels = new ConcurrentHashMap<>();
 
+    private java.util.function.BiConsumer<Player,String> equipmentSignals=(player,signal)->{};
+    void equipmentSignals(java.util.function.BiConsumer<Player,String> callback){equipmentSignals=callback;}
+    void equipmentSignal(Player player,String signal){equipmentSignals.accept(player,signal);}
+    interface IncomingEquipmentMagic {double reduce(Player caster,Player defender,double damage,CompiledSpell spell);}
+    private IncomingEquipmentMagic incomingEquipment=(caster,defender,damage,spell)->damage;
+    void incomingEquipment(IncomingEquipmentMagic listener){incomingEquipment=listener;}
+    private final ArcProtectionAdapters equipmentProtection = new ArcProtectionAdapters();
+    boolean cage(Player player,String instance,UUID entity){return expansion.cage(player,instance,entity);}
+    CompiledSpell compileEquipment(Player player,Circuit circuit){if(circuit==null)return null;var result=compiler.compile(circuit,player.isOp());return result.valid()?result.spell():null;}
+    boolean equipmentBudget(Player player,CompiledSpell spell){return budgets.equipment(player,spell.runtimeCost());}
+    boolean equipmentPrimitiveBudget(Player player,int cost){return budgets.equipment(player,cost);}
+    void reflectedEquipmentDamage(Player caster,LivingEntity victim,double damage){if(!equipmentProtection.canAffect(caster,victim)||disabledRegions.blocks(victim.getLocation()))return;DamageSource source=DamageSource.builder(DamageType.MAGIC).withCausingEntity(caster).withDirectEntity(caster).build();mcMmoExperience.runWithoutExperience(caster,()->victim.damage(damageLimit(damage),source));}
+    CastResult castEquipment(Player player,Circuit circuit,EquipmentCastContext context) {
+        if(!player.hasPermission("monaspellforge.use"))return reject("PERMISSION","魔術を使用する権限がありません");
+        if(circuit==null||!circuit.ownerId().equals(player.getUniqueId()))return reject("NOT_FOUND","所有する術式が見つかりません");
+        return castCircuit(player,circuit,"MANUAL",context.power(),context.origin(),context);
+    }
+
     void recordSoulKill(Player killer, LivingEntity victim) {
         if (killer == null || victim == null || victim.getUniqueId().equals(killer.getUniqueId())) return;
         Set<String> tags = victim.getScoreboardTags();
@@ -117,6 +135,9 @@ final class DefaultSpellService implements SpellService {
         return castPlaced(owner,child,origin).accepted()?compiled.spell().runtimeCost():0;
     }
     private CastResult castCircuit(Player player, Circuit circuit, String trigger, double focusMultiplier, Location origin) {
+        return castCircuit(player,circuit,trigger,focusMultiplier,origin,null);
+    }
+    private CastResult castCircuit(Player player,Circuit circuit,String trigger,double focusMultiplier,Location origin,EquipmentCastContext suppliedContext) {
         if (disabledRegions != null && disabledRegions.blocks(player.getLocation())) {
             return reject("REGION_DISABLED", "この保護領域では魔術を発動できません");
         }
@@ -125,6 +146,7 @@ final class DefaultSpellService implements SpellService {
         CompilationResult compilation = compiler.compile(actorCircuit, player.isOp());
         if (!compilation.valid()) return reject("INVALID_CIRCUIT", "魔術回路が無効です");
         CompiledSpell spell = compilation.spell();
+        final EquipmentCastContext equipmentContext=prepareFlight(player,spell,suppliedContext);
         if(expansion.blocksCast(player,spell))return reject("DOMAIN_RESTRICTED","この領域では指定の魔術が抑制されています");
         CircuitNode absorption = node(spell, "DAMAGE_ABSORPTION");
         if (absorption == null) damageAbsorptionLevels.remove(player.getUniqueId());
@@ -145,7 +167,8 @@ final class DefaultSpellService implements SpellService {
             armamentShiftCooldown.put(player.getUniqueId(), now + cdMs);
         }
         if (!player.isOp() && !budgets.canStart(spell.runtimeCost())) return reject("SERVER_BUDGET", "サーバー保護のため現在は発動できません");
-        double effectiveManaCost = spell.manaCost() * focusMultiplier * expansion.manaMultiplier(player);
+        if(equipmentContext!=null&&!budgets.equipment(player,spell.runtimeCost()))return reject("EQUIPMENT_BUDGET","装備全体の共通実行負荷に達しました");
+        double effectiveManaCost = spell.manaCost() * (equipmentContext==null?focusMultiplier:equipmentContext.manaMultiplier()) * expansion.manaMultiplier(player);
         CircuitNode coreLinkNode = node(spell, "CORE_LINK");
         if (coreLinkNode != null) {
             double discount = clamp(0.10 + coreLinkNode.level() * 0.10, 0.20, 0.60);
@@ -154,17 +177,18 @@ final class DefaultSpellService implements SpellService {
         CircuitNode lifeTrade = node(spell, "LIFE_TRADE");
         double missingMana = Math.max(0, effectiveManaCost - mana.current(player));
         double hpTrade = 0;
-        if (missingMana > 0 && lifeTrade != null) {
+        if (missingMana > 0 && lifeTrade != null && (equipmentContext==null||equipmentContext.funding()==null)) {
             double manaPerHealth = 2.0 + lifeTrade.level() * 0.8;
             hpTrade = missingMana / manaPerHealth;
             if (player.getHealth() <= hpTrade + 1.0) return reject("LIFE_TRADE_HEALTH", "生命換算後に体力を1以上残せません");
             player.setHealth(player.getHealth() - hpTrade);
         }
-        if (!mana.consume(player, effectiveManaCost)) {
+        if (!(equipmentContext!=null&&equipmentContext.funding()!=null?equipmentContext.funding().debit(effectiveManaCost):mana.consume(player, effectiveManaCost,equipmentContext!=null&&equipmentContext.emergency(),equipmentContext==null?0:equipmentContext.reserve()))) {
             if (hpTrade > 0) player.setHealth(Math.min(player.getMaxHealth(), player.getHealth() + hpTrade));
             return reject("MANA", "魔力が不足しています（必要 " + (int) effectiveManaCost + "）");
         }
 
+        final double paidMana=effectiveManaCost;
         if(!normalizedTrigger.startsWith("ON_CAST_"))expansion.emit(player,"ON_CAST_START");
         UUID castId = UUID.randomUUID();castTriggers.put(castId,normalizedTrigger);activeOrigins.put(castId,origin==null?player.getLocation().clone():origin.clone()); long started = System.currentTimeMillis();
         active.computeIfAbsent(player.getUniqueId(), ignored -> ConcurrentHashMap.newKeySet()).add(castId);
@@ -172,19 +196,20 @@ final class DefaultSpellService implements SpellService {
         try {
             expansion.casting(player);if(player.isDead()){finish(player.getUniqueId(),castId,false);return reject("CAST_INTERRUPTED","音波反応により詠唱が中断されました");}
             if(spell.executionOrder().stream().anyMatch(n->n.parameters().containsKey("macro_instance"))){
-                new MacroFlowRuntime(plugin,player,spell,slice->{double multiplier=node(slice,"AMPLIFY_X4")!=null?4:node(slice,"AMPLIFY_X3")!=null?3:node(slice,"AMPLIFY_X2")!=null?2:1;execute(player,slice,slice.circuitId(),multiplier*focusMultiplier,origin);},
+                new MacroFlowRuntime(plugin,player,spell,slice->{double multiplier=node(slice,"AMPLIFY_X4")!=null?4:node(slice,"AMPLIFY_X3")!=null?3:node(slice,"AMPLIFY_X2")!=null?2:1;execute(player,slice,slice.circuitId(),multiplier*focusMultiplier,origin,equipmentContext);},
                     control->{var definition=spell.resolvedDefinitions().get(control.nodeId());expansion.execute(player,new CompiledSpell(spell.circuitId(),spell.revision(),List.of(control),Map.of(control.nodeId(),definition),0,definition.levels().get(control.level()).runtimeCost(),List.of()),origin);},
                     (success,code)->{finish(player.getUniqueId(),castId,success);database.auditCast(castId,player.getUniqueId(),spell.circuitId(),code,spell.manaCost(),spell.runtimeCost(),started,System.currentTimeMillis());if(!success&&player.isOnline())player.sendMessage(Component.text("創造欠片の実行を停止しました: "+code,NamedTextColor.RED));},
                     task->{scheduled.computeIfAbsent(player.getUniqueId(),k->ConcurrentHashMap.newKeySet()).add(task);castTasks.computeIfAbsent(castId,k->new HashSet<>()).add(task);},
                     ()->active.getOrDefault(player.getUniqueId(),Set.of()).contains(castId)).start(normalizedTrigger);
                 return new CastResult(true,"MACRO_FLOW","創造欠片の回路を起動しました",castId);
             }
+            if(flightTicks(equipmentContext)>0)flightVisual(player,castId,equipmentContext);
             RuntimePlan basePlan = plan(player, spell, circuit.circuitId());
             if(normalizedTrigger.equals("PERIODIC_SIGNAL"))basePlan=new RuntimePlan(1,0,0,basePlan.powerMultiplier,basePlan.speedMultiplier,origin);
-            RuntimePlan plan = new RuntimePlan(basePlan.iterations, basePlan.delayTicks, basePlan.intervalTicks, basePlan.powerMultiplier * focusMultiplier, basePlan.speedMultiplier, origin);
-            if (arcCores != null && arcCores.executeFlow(player, circuit, spell, normalizedTrigger, flow -> {
+            RuntimePlan plan = new RuntimePlan(basePlan.iterations, basePlan.delayTicks+flightTicks(equipmentContext), basePlan.intervalTicks, basePlan.powerMultiplier * focusMultiplier, basePlan.speedMultiplier, origin,equipmentContext);
+            if (arcCores != null && arcCores.executeFlow(player, circuit, spell, normalizedTrigger,equipmentContext==null?Map.of():equipmentContext.inputs(), flow -> {
                 if (!flow.success()) {
-                    mana.refund(player, spell.manaCost()); finish(player.getUniqueId(), castId,false);
+                    refundEquipmentCost(player, paidMana, equipmentContext); finish(player.getUniqueId(), castId,false);
                     database.auditCast(castId, player.getUniqueId(), circuit.circuitId(), "ARC_CORE_" + flow.code(),
                             spell.manaCost(), spell.runtimeCost(), started, System.currentTimeMillis());
                     if (player.isOnline()) player.sendMessage(Component.text("術式演算核が停止しました: " + flow.code(), NamedTextColor.RED));
@@ -193,12 +218,12 @@ final class DefaultSpellService implements SpellService {
                 try {
                     if (plan.delayTicks > 0 || plan.intervalTicks > 0) schedule(player, spell, circuit.circuitId(), castId, started, plan);
                     else {
-                        for (int iteration = 0; iteration < plan.iterations; iteration++) execute(player, spell, circuit.circuitId(), plan.powerMultiplier, plan.origin);
+                        for (int iteration = 0; iteration < plan.iterations; iteration++) execute(player, spell, circuit.circuitId(), plan.powerMultiplier, plan.origin,plan.equipment);
                         finish(player.getUniqueId(), castId);
                         database.auditCast(castId, player.getUniqueId(), circuit.circuitId(), "SUCCESS", spell.manaCost(), spell.runtimeCost(), started, System.currentTimeMillis());
                     }
                 } catch (RuntimeException error) {
-                    mana.refund(player, spell.manaCost()); finish(player.getUniqueId(), castId,false);
+                    refundEquipmentCost(player, paidMana, equipmentContext); finish(player.getUniqueId(), castId,false);
                     database.auditCast(castId, player.getUniqueId(), circuit.circuitId(), "FAILED", spell.manaCost(), spell.runtimeCost(), started, System.currentTimeMillis());
                 }
             })) return new CastResult(true, "ARC_CORE_RUNNING", "術式演算核を起動しました", castId);
@@ -206,13 +231,13 @@ final class DefaultSpellService implements SpellService {
                 schedule(player, spell, circuit.circuitId(), castId, started, plan);
                 return new CastResult(true, "SCHEDULED", "魔術を起動しました", castId);
             }
-            for (int iteration = 0; iteration < plan.iterations; iteration++) execute(player, spell, circuit.circuitId(), plan.powerMultiplier, plan.origin);
+            for (int iteration = 0; iteration < plan.iterations; iteration++) execute(player, spell, circuit.circuitId(), plan.powerMultiplier, plan.origin,plan.equipment);
             finish(player.getUniqueId(), castId);
             database.auditCast(castId, player.getUniqueId(), circuit.circuitId(), "SUCCESS", spell.manaCost(), spell.runtimeCost(), started, System.currentTimeMillis());
             return new CastResult(true, "OK", "魔術を発動しました", castId);
         } catch (RuntimeException error) {
             plugin.getLogger().log(java.util.logging.Level.WARNING,"Spell execution failed for "+circuit.circuitId(),error);finish(player.getUniqueId(),castId,false);
-            mana.refund(player, spell.manaCost());
+            refundEquipmentCost(player, paidMana, equipmentContext);
             database.auditCast(castId, player.getUniqueId(), circuit.circuitId(), "FAILED", spell.manaCost(), spell.runtimeCost(), started, System.currentTimeMillis());
             return reject("EXECUTION_FAILED", "魔術の実行に失敗しました");
         }
@@ -250,6 +275,22 @@ final class DefaultSpellService implements SpellService {
             if (!latchedSignals.getOrDefault(key, false)) return "保持信号がまだ設定されていません";
         }
         return null;
+    }
+
+    private void refundEquipmentCost(Player player,double amount,EquipmentCastContext context){if(context!=null&&context.funding()!=null)context.funding().refund(amount);else mana.refund(player,amount);}
+    private EquipmentCastContext prepareFlight(Player player,CompiledSpell spell,EquipmentCastContext context){
+        if(context==null||context.origin()!=null||node(spell,"PROJECTILE")==null||node(spell,"REBOUND")!=null||spell.executionOrder().stream().anyMatch(n->n.parameters().containsKey("macro_instance")))return context;
+        Location start=player.getEyeLocation();Location end=null;org.bukkit.entity.Entity target=context.target()==null?null:Bukkit.getEntity(context.target());if(target!=null&&target.getWorld().equals(player.getWorld()))end=target.getLocation().add(0,target.getHeight()*.5,0);
+        if(end==null){double range=Math.min(64,32*context.range());var wall=player.getWorld().rayTraceBlocks(start,start.getDirection(),range);end=wall==null?start.clone().add(start.getDirection().multiply(range)):wall.getHitPosition().toLocation(player.getWorld());}
+        Map<String,Double> inputs=new HashMap<>(context.inputs());inputs.put("flight_x",end.getX());inputs.put("flight_y",end.getY());inputs.put("flight_z",end.getZ());inputs.put("flight_ticks",(double)Math.max(1,Math.min(80,Math.ceil(start.distance(end)/(1.5*context.speed())))));
+        return new EquipmentCastContext(context.power(),context.range(),context.speed(),context.manaMultiplier(),context.origin(),context.target(),context.support(),context.emergency(),context.reserve(),inputs,context.funding());
+    }
+    private static int flightTicks(EquipmentCastContext context){return context==null?0:context.inputs().getOrDefault("flight_ticks",0.0).intValue();}
+    private static Location flightEnd(Player player,EquipmentCastContext context){return new Location(player.getWorld(),context.inputs().get("flight_x"),context.inputs().get("flight_y"),context.inputs().get("flight_z"));}
+    private void flightVisual(Player player,UUID castId,EquipmentCastContext context){
+        Location start=player.getEyeLocation(),end=flightEnd(player,context);int duration=flightTicks(context);
+        BukkitTask task=new org.bukkit.scheduler.BukkitRunnable(){int tick;public void run(){if(!player.isOnline()||player.isDead()||!player.getWorld().equals(start.getWorld())||tick>=duration){cancel();return;}double t=(double)++tick/duration;Location point=start.clone().add(end.toVector().subtract(start.toVector()).multiply(t));if(!point.isChunkLoaded()||disabledRegions.blocks(point)||!point.getBlock().isPassable()){cancel();return;}point.getWorld().spawnParticle(Particle.END_ROD,point,2,.025,.025,.025,0);}}.runTaskTimer(plugin,0,1);
+        scheduled.computeIfAbsent(player.getUniqueId(),ignored->ConcurrentHashMap.newKeySet()).add(task);castTasks.computeIfAbsent(castId,ignored->new HashSet<>()).add(task);
     }
 
     private RuntimePlan plan(Player player, CompiledSpell spell, UUID circuitId) {
@@ -304,7 +345,7 @@ final class DefaultSpellService implements SpellService {
             @Override public void run() {
                 try {
                     if (!player.isOnline() || remaining-- <= 0) { complete(false); return; }
-                    execute(player, spell, circuitId, plan.powerMultiplier, plan.origin);
+                    execute(player, spell, circuitId, plan.powerMultiplier, plan.origin,plan.equipment);
                     if (remaining <= 0 || plan.intervalTicks == 0) complete(true);
                 } catch (RuntimeException error) {
                     complete(false);
@@ -324,12 +365,14 @@ final class DefaultSpellService implements SpellService {
     }
 
     private void execute(Player player, CompiledSpell spell, UUID circuitId, double planMultiplier, Location origin) {
-        executeInternal(player, spell, circuitId, planMultiplier, false, origin);
+        execute(player,spell,circuitId,planMultiplier,origin,null);
     }
-
-    private void executeInternal(Player player, CompiledSpell spell, UUID circuitId, double planMultiplier, boolean isPhantomCopy, Location origin) {
+    private void execute(Player player,CompiledSpell spell,UUID circuitId,double planMultiplier,Location origin,EquipmentCastContext equipmentContext){
+        executeInternal(player,spell,circuitId,planMultiplier,false,origin,equipmentContext);
+    }
+    private void executeInternal(Player player, CompiledSpell spell, UUID circuitId, double planMultiplier, boolean isPhantomCopy, Location origin,EquipmentCastContext equipmentContext) {
         if (origin != null && (!player.getWorld().equals(origin.getWorld()) || !origin.isChunkLoaded()
-                || disabledRegions.blocks(origin) || origin.distanceSquared(player.getLocation()) > 24 * 24)) return;
+                || disabledRegions.blocks(origin) || origin.distanceSquared(player.getLocation()) > (equipmentContext==null?24*24:64*64))) return;
         Map<String, Integer> levels = new HashMap<>();
         for (CircuitNode node : spell.executionOrder()) levels.merge(node.fragmentId(), node.level(), Math::max);
         double power = (1 + levels.getOrDefault("POWER", 0) * 0.22) * planMultiplier;
@@ -379,8 +422,8 @@ final class DefaultSpellService implements SpellService {
             power *= 1.0 + maxAmp * 0.65;
         }
 
-        double range = Math.min(64, 16 + levels.getOrDefault("RANGE", 0) * 8);
-        double radius = Math.min(12, 3 + levels.getOrDefault("AREA_SCALE", 0) * 1.5);
+        double range = Math.min(64, (16 + levels.getOrDefault("RANGE", 0) * 8)*(equipmentContext==null?1:equipmentContext.range()));
+        double radius = Math.min(24, (3 + levels.getOrDefault("AREA_SCALE", 0) * 1.5)*(equipmentContext==null?1:equipmentContext.range()));
         CircuitNode adhesiveNode = node(spell, "ADHESIVE_FIELD");
         if (adhesiveNode != null) {
             radius = Math.max(radius, spell.resolvedDefinitions().get(adhesiveNode.nodeId()).levels().get(adhesiveNode.level()).range());
@@ -431,7 +474,15 @@ final class DefaultSpellService implements SpellService {
         }
         expansion.execute(player,spell,selection==null?origin:selection.location());
         if(advancedTargets&&spell.edges().stream().anyMatch(e->e.sourcePortId().equals("entity_out")||e.sourcePortId().equals("location_out"))){var resolved=TargetPipeline.select(player,spell,range,radius,expansion,origin);if(resolved!=null){targets.clear();targets.addAll(resolved.entities().stream().filter(LivingEntity.class::isInstance).map(LivingEntity.class::cast).toList());}}
-        for(CircuitNode attribute:spell.executionOrder())if(spell.resolvedDefinitions().get(attribute.nodeId()).category()==Category.ELEMENT)for(LivingEntity victim:targets)applyElement(player,victim,attribute.fragmentId(),power,spell,targets);
+        if(equipmentContext!=null){
+            if(equipmentContext.target()!=null){targets.clear();org.bukkit.entity.Entity raw=Bukkit.getEntity(equipmentContext.target());if(raw instanceof LivingEntity living&&living.getWorld().equals(player.getWorld())&&living.isValid()&&!living.isDead()&&living.getLocation().distanceSquared(origin==null?player.getLocation():origin)<=range*range)targets.add(living);}
+            targets.removeIf(victim->equipmentContext.support() ? !(victim instanceof Player ally&&(ally==player||allied(player,ally))) : victim==player||victim instanceof Player ally&&allied(player,ally));
+            targets.removeIf(victim->victim!=player&&!(equipmentContext.support()?equipmentProtection.canSupport(player,victim):equipmentProtection.canAffect(player,victim)));
+            int maximum=(int)Math.max(1,Math.min(32,equipmentContext.inputs().getOrDefault("max_targets",32.0)));if(targets.size()>maximum){var first=targets.stream().limit(maximum).toList();targets.clear();targets.addAll(first);}
+            if(flightTicks(equipmentContext)>0&&node(spell,"HOMING")==null){Location impact=flightEnd(player,equipmentContext);targets.removeIf(victim->victim!=player&&victim.getLocation().distanceSquared(impact)>4);}
+            if(equipmentContext.support()&&targets.isEmpty())targets.add(player);
+        }
+        for(CircuitNode attribute:spell.executionOrder())if(spell.resolvedDefinitions().get(attribute.nodeId()).category()==Category.ELEMENT&&(equipmentContext==null||!equipmentContext.support()||Set.of("HEAL","VITALITY").contains(attribute.fragmentId())))for(LivingEntity victim:targets)applyElement(player,victim,attribute.fragmentId(),power,spell,targets,equipmentContext==null?1:equipmentContext.inputs().getOrDefault("reaction_bonus",1.0));
         CircuitNode warp = node(spell, "WARP");
         if (warp != null && origin == null) warp(player, warp);
         if (node(spell, "ORBIT") != null) orbit(player, spell, element, power, origin);
@@ -439,7 +490,8 @@ final class DefaultSpellService implements SpellService {
         if (node(spell, "COUNTER") != null || node(spell, "MEMORY_CORE") != null || node(spell, "RETURN_CIRCUIT") != null) {
             memory.merge(memoryKey, (double) Math.max(1, targets.size()), Double::sum);
         }
-        particles.render(player, spell, element, shape, range, radius, power, targets, origin);
+        if(flightTicks(equipmentContext)>0&&shape.equals("PROJECTILE"))particles.render(player,spell,element,"BURST",range,radius,power,targets,flightEnd(player,equipmentContext));
+        else particles.render(player, spell, element, shape, range, radius, power, targets, origin);
         player.sendActionBar(Component.text("✦ " + element + " / " + shape + (isPhantomCopy ? " [幻影複製]" : "") + "  魔力 " + (int) mana.current(player), NamedTextColor.LIGHT_PURPLE));
 
         // PHANTOM_COPY: Schedule a single delayed lower-power copy (strictly non-recursive)
@@ -447,7 +499,7 @@ final class DefaultSpellService implements SpellService {
         if (phantomNode != null && !isPhantomCopy) {
             double copyFrac = spell.resolvedDefinitions().get(phantomNode.nodeId()).levels().get(phantomNode.level()).power();
             Bukkit.getScheduler().runTaskLater(plugin, () -> {
-                if (player.isOnline()) executeInternal(player, spell, circuitId, planMultiplier * copyFrac, true, origin);
+                if (player.isOnline()) executeInternal(player, spell, circuitId, planMultiplier * copyFrac, true, origin,equipmentContext);
             }, 12L);
         }
     }
@@ -487,7 +539,7 @@ final class DefaultSpellService implements SpellService {
         return team != null && team.hasEntry(other.getName());
     }
 
-    private void applyElement(Player caster, LivingEntity target, String element, double multiplier, CompiledSpell spell, List<LivingEntity> cohort) {
+    private void applyElement(Player caster, LivingEntity target, String element, double multiplier, CompiledSpell spell, List<LivingEntity> cohort,double reactionBonus) {
         CircuitNode node = spell.executionOrder().stream().filter(n -> n.fragmentId().equals(element)).findFirst().orElse(null);
         double rawParam = node == null ? 8 : spell.resolvedDefinitions().get(node.nodeId()).levels().get(node.level()).power();
         double base = switch (element) {
@@ -526,7 +578,7 @@ final class DefaultSpellService implements SpellService {
             damage = damageLimit(Math.max(damage, parameters.power() * multiplier));
         }
 
-        if (expansion.element(caster,target,element,damage,spell,node)) return;
+        if (expansion.element(caster,target,element,damage,spell,node,reactionBonus)) return;
         // Boss-safe THERMAL_STOP modifier
         CircuitNode thermalStop = node(spell, "THERMAL_STOP");
         if (thermalStop != null) {
@@ -659,7 +711,7 @@ final class DefaultSpellService implements SpellService {
                         if (entity instanceof LivingEntity living && living != caster
                                 && (origin == null || living instanceof Mob && !disabledRegions.blocks(living.getLocation()))
                                 && living.getLocation().distanceSquared(center) <= 1.45 * 1.45) {
-                            applyElement(caster, living, element, multiplier * (0.35 + orbit.level() * 0.05), spell, List.of(living));
+                            applyElement(caster, living, element, multiplier * (0.35 + orbit.level() * 0.05), spell, List.of(living),1);
                         }
                     }
                 }
@@ -715,6 +767,7 @@ final class DefaultSpellService implements SpellService {
         damage=damageLimit(damage); if(damage<=0||disabledRegions.blocks(target.getLocation()))return;
         if(!deferred&&node(spell,"CAUSAL_DELAY")!=null){expansion.defer(caster,target,damage*.5,spell);damage*=.5;}
         if (target instanceof Player player && isDamageImmune(player.getGameMode())) return;
+        if(target instanceof Player defender){damage=incomingEquipment.reduce(caster,defender,damage,spell);if(damage<=0)return;}
         if (node(spell, "TRUE_DAMAGE") != null) {
             PotionEffect res = target.getPotionEffect(PotionEffectType.RESISTANCE);
             double effective = res != null ? applyResistance(damage, res.getAmplifier()) : damage;
@@ -772,7 +825,9 @@ final class DefaultSpellService implements SpellService {
     private static CircuitNode node(CompiledSpell spell,String id){return spell.executionOrder().stream().filter(n->n.fragmentId().equals(id)).findFirst().orElse(null);}
     private static double number(CircuitNode node,String key,double fallback){try{return Double.parseDouble(node.parameters().getOrDefault(key,Double.toString(fallback)));}catch(Exception ignored){return fallback;}}
     private static double clamp(double value,double min,double max){return Math.max(min,Math.min(max,value));}
-    private record RuntimePlan(int iterations,long delayTicks,long intervalTicks,double powerMultiplier,int speedMultiplier,Location origin){}
+    private record RuntimePlan(int iterations,long delayTicks,long intervalTicks,double powerMultiplier,int speedMultiplier,Location origin,EquipmentCastContext equipment){
+        RuntimePlan(int iterations,long delayTicks,long intervalTicks,double powerMultiplier,int speedMultiplier,Location origin){this(iterations,delayTicks,intervalTicks,powerMultiplier,speedMultiplier,origin,null);}
+    }
     private record ResonanceState(String element, int stacks, long atMillis) { }
     private record EchoMarkState(UUID owner, double damage, long expiresAt) { }
 

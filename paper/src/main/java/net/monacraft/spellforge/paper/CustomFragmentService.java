@@ -167,6 +167,12 @@ final class CustomFragmentService implements AutoCloseable {
     }
   }
 
+  void createFromEquipment(Player player,Circuit body,net.monacraft.spellforge.api.CircuitService circuits){
+    if(body==null||!body.ownerId().equals(player.getUniqueId())||!(circuits instanceof DefaultCircuitService service?service.validate(body,player.isOp()):circuits.validate(body)).valid())throw new IllegalArgumentException("有効な所有術式を選択してください");
+    Template template=new Template(UUID.randomUUID(),1,player.getUniqueId(),body.name(),"賢者の石で生成した創造欠片","AMETHYST_SHARD","TRANSFERABLE",false,false,false,generation(body),operatorOnly(body),dependencies(body),expand(body));
+    try{put(template);issue(player,template);}catch(SQLException error){throw new IllegalStateException("欠片の保存に失敗しました",error);}
+  }
+
   void command(Player p, String[] args, net.monacraft.spellforge.api.CircuitService circuits) {
     try {
       if (args.length < 2) {

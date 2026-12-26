@@ -19,6 +19,7 @@ import java.util.UUID;
 final class WorkspacePreview {
     static void initialize() {
         if (!net.fabricmc.loader.api.FabricLoader.getInstance().isDevelopmentEnvironment() || !Boolean.getBoolean("monaspellforge.preview")) return;
+        if (Boolean.getBoolean("monaspellforge.magicPreview")) { MagicEquipmentPreview.initialize(); return; }
         if (Boolean.getBoolean("monaspellforge.desktopPreview")) { DesktopLivePreview.initialize(); return; }
         if (Boolean.getBoolean("monaspellforge.expansionLive")) { ExpansionLivePreview.initialize(); return; }
         if (Boolean.getBoolean("monaspellforge.previewFixes")) { ClientFixesPreview.initialize(); return; }

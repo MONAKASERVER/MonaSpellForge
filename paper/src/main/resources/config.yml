@@ -89,3 +89,10 @@ integrations:
 expansion:
   maximum-per-player: 8
   maximum-global: 32
+
+# All equipment casts, chains and resonances share these cumulative limits.
+# OP bypasses the circuit load limit; placement/projectile lifetime caps still apply.
+equipment:
+  shared-load:
+    player-per-tick: 200
+    server-per-tick: 2048
