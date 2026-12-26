@@ -1,5 +1,7 @@
 # MonaSpellForge
 
+alpha.35は統合版の工房を画面内に収まる盤面と固定ツールバーへ変更し、各マスのコレクション参照を整理します。ノードから直接操作、一覧操作への切り替え、日本語の設定候補・保存術式選択を追加します。[操作・更新・検証範囲](docs/bedrock-usability-alpha35-ja.md)。MainのPaperとBungeeの統合版UIパックを更新する必要があります。Switch／PEの実描画は未確認です。
+
 Fabric alpha.34は欠片設定の入力欄にTab補完を追加します。Tab／Shift+Tabで候補を巡回し、Enterまたはクリックで決定。召喚指令・条件・数値・欠片ID・所有術式の名前からUUIDまで、項目に応じて候補を表示します。[操作・更新・検証](docs/parameter-completion-alpha34-ja.md)。Tab補完はMod更新だけで利用でき、サーバー再起動は不要です。
 
 alpha.33は追加欠片103種類の省略説明を個別の効果説明へ置き換え、全210種類のゲーム内詳細・端子・レベル表を追加します。Modは右クリックから全文表示、Modなしは `/msf info <ID>`、統合版はノード詳細から開けます。[操作と更新](docs/fragment-descriptions-alpha33-ja.md) / [全210種類の詳細](docs/MAGIC_FRAGMENT_DETAILS_JA.md)。Mod画面の更新にはFabric alpha.33が必要です。
@@ -39,8 +41,8 @@ $env:JAVA_HOME='C:\path\to\jdk-25'
 
 成果物:
 
-- `paper/build/libs/MonaSpellForge-Paper-2.0.0-alpha.34.jar`
-- `fabric/build/libs/MonaSpellForge-Fabric-26.1.2-2.0.0-alpha.34.jar`
+- `paper/build/libs/MonaSpellForge-Paper-2.0.0-alpha.35.jar`
+- `fabric/build/libs/MonaSpellForge-Fabric-26.1.2-2.0.0-alpha.35.jar`
 
 Paper JARをサーバーの`plugins`へ、Fabric JARを各Javaクライアントの`mods`へ配置します。ModがないJava版・統合版は54スロットのサーバーGUIを利用できます。
 

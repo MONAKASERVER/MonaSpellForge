@@ -103,21 +103,70 @@ class BedrockPackTest(unittest.TestCase):
         indexes=[];focus=set()
         for cell in cells:
             click=cell['controls'][1]['choose@common_buttons.light_text_button']
-            indexes.append(click['collection_index']);focus.add(click['$focus_id'])
+            indexes.append(cell['collection_index']);focus.add(click['$focus_id'])
             self.assertEqual('button.form_button_click',click['$pressed_button_name'])
         self.assertEqual(list(range(25)),indexes)
         tools=graph['editor_tools']['controls']
         for item in tools:
-            click=next(iter(item.values()));indexes.append(click['collection_index']);focus.add(click['$focus_id'])
+            wrapper=next(iter(item.values()));click=next(iter(wrapper['controls'][0].values()));indexes.append(wrapper['collection_index']);focus.add(click['$focus_id'])
         self.assertEqual(list(range(25))+list(range(27,39)),indexes)
         self.assertEqual(37,len(focus))
         for item in cells:
             c=item['controls'][1]['choose@common_buttons.light_text_button']
             for key in ['$focus_override_left','$focus_override_right','$focus_override_up','$focus_override_down']:
                 self.assertIn(c[key],focus)
-        self.assertEqual(25,board[0]['wire_state']['collection_index'])
-        self.assertEqual(26,graph['node_inspector']['collection_index'])
-        self.assertEqual([640,430],self.ui['long_router']['controls'][2]['circuit@mona_spellforge.window']['max_size'])
+        self.assertEqual(25,board[0]['wire_source']['collection_index'])
+        self.assertNotIn('node_inspector',graph)
+        self.assertEqual([620,380],self.ui['long_router']['controls'][2]['circuit@mona_spellforge.window']['max_size'])
+
+
+    def test_collection_scope_is_shared_by_texture_label_and_native_click(self):
+        graph=json.loads(self.files['ui/mona_spellforge_workbench.json'])
+        board=graph['node_board']
+        self.assertEqual('form_buttons',board['collection_name'])
+        # A collection scope belongs to an indexed wrapper, never separate nested indexes.
+        # Resolve descendants as the native collection context would, using distinct fixture values.
+        fixture=[f'{i+1} fixture-{i}' for i in range(39)]
+        def check(control,inherited=None,scope=None):
+            scope=control.get('collection_name',scope)
+            index=control.get('collection_index',inherited)
+            if 'collection_index' in control:
+                self.assertEqual('form_buttons',scope)
+                self.assertNotIn('collection_name',control)
+            if control.get('$pressed_button_name')=='button.form_button_click':
+                self.assertIsNotNone(index)
+                self.assertEqual(f'{index+1} fixture-{index}',fixture[index])
+                self.assertNotIn('collection_index',control)
+                self.assertEqual('collection_details',control['bindings'][0]['binding_type'])
+            if control.get('texture')=='#texture':
+                self.assertIsNotNone(index)
+                self.assertNotIn('collection_index',control)
+            for item in control.get('controls',[]):
+                for child in item.values():check(child,index,scope)
+        check(board);check(graph['editor_tools'])
+        cells=[next(iter(c.values())) for c in board['controls'] if next(iter(c)).startswith('cell_')]
+        self.assertEqual(25,len({fixture[c['collection_index']] for c in cells}))
+
+    def test_viewport_board_and_tools_fit_without_a_scroll_stack(self):
+        graph=json.loads(self.files['ui/mona_spellforge_workbench.json'])
+        view=graph['workbench_scroll']
+        self.assertEqual('panel',view['type'])
+        self.assertNotIn('$scrolling_content',view)
+        self.assertEqual(['100%','100% - 66px'],graph['node_board']['size'])
+        self.assertEqual(['100%',46],graph['editor_tools']['size'])
+        self.assertEqual('bottom_left',graph['editor_tools']['anchor_to'])
+        for sw,sh in [(320,180),(480,270),(640,360),(1280,720),(390,844)]:
+            ww,wh=min(sw-8,620),min(sh-8,380)
+            bw,bh=ww-12,wh-26
+            board_height=bh-66
+            self.assertGreaterEqual(board_height/5-3,13)
+            self.assertGreaterEqual(bw/5-4,50)
+            self.assertLessEqual(16+board_height,bh-46)
+            for item in graph['node_board']['controls']:
+                key,cell=next(iter(item.items()))
+                if not key.startswith('cell_'):continue
+                self.assertEqual(['20% - 4px','20% - 3px'],cell['size'])
+            self.assertLessEqual(5*(bw/5-4)+20,bw)
 
     def test_wire_vocabulary_and_assets_are_bounded(self):
         graph=json.loads(self.files['ui/mona_spellforge_workbench.json'])

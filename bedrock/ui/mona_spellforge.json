@@ -41,8 +41,8 @@
       {
         "circuit@mona_spellforge.window": {
           "max_size": [
-            640,
-            430
+            620,
+            380
           ],
           "$msf_body": "mona_spellforge.workbench_scroll",
           "bindings": [
@@ -54,6 +54,91 @@
               "binding_type": "view",
               "source_property_name": "(not ((#title_text - 'MSFW32 | ') = #title_text))",
               "target_property_name": "#visible"
+            }
+          ],
+          "size": [
+            "100% - 8px",
+            "100% - 8px"
+          ],
+          "controls": [
+            {
+              "frame": {
+                "type": "image",
+                "texture": "textures/monaspellforge/window",
+                "size": [
+                  "100%",
+                  "100%"
+                ],
+                "layer": 0
+              }
+            },
+            {
+              "title": {
+                "type": "label",
+                "text": "#text",
+                "size": [
+                  "100% - 44px",
+                  14
+                ],
+                "offset": [
+                  8,
+                  5
+                ],
+                "anchor_from": "top_left",
+                "anchor_to": "top_left",
+                "font_scale_factor": 0.8,
+                "shadow": false,
+                "layer": 3,
+                "bindings": [
+                  {
+                    "binding_name": "#title_text",
+                    "binding_type": "global"
+                  },
+                  {
+                    "binding_type": "view",
+                    "source_property_name": "(#title_text - 'MSFW32 | ')",
+                    "target_property_name": "#text"
+                  }
+                ]
+              }
+            },
+            {
+              "close@common_buttons.light_text_button": {
+                "$pressed_button_name": "button.menu_exit",
+                "$button_text": "×",
+                "size": [
+                  22,
+                  18
+                ],
+                "anchor_from": "top_right",
+                "anchor_to": "top_right",
+                "offset": [
+                  -3,
+                  2
+                ],
+                "layer": 4
+              }
+            },
+            {
+              "body": {
+                "type": "panel",
+                "size": [
+                  "100% - 12px",
+                  "100% - 26px"
+                ],
+                "anchor_from": "top_middle",
+                "anchor_to": "top_middle",
+                "offset": [
+                  0,
+                  22
+                ],
+                "layer": 2,
+                "controls": [
+                  {
+                    "native_content@$msf_body": {}
+                  }
+                ]
+              }
             }
           ]
         }

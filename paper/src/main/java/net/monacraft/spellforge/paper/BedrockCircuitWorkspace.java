@@ -12,6 +12,7 @@ final class BedrockCircuitWorkspace {
   UUID selected;
   int cursor;
   boolean moving;
+  boolean listMode;
   String output;
   String search = "";
   Category category;

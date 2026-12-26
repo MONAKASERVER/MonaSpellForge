@@ -211,10 +211,10 @@ final class BedrockCircuitUi implements AutoCloseable {
               if (state(p).selected() != null) node(p, state(p).selected());
               else render(p);
             }));
-    buttons.add(new BedrockMagicUi.Choice("欠片を追加", "edit", () -> palette(p, w.cursor)));
+    buttons.add(new BedrockMagicUi.Choice("追加", "edit", () -> palette(p, w.cursor)));
     buttons.add(
         new BedrockMagicUi.Choice(
-            w.moving ? "移動を中止" : "ノード移動",
+            w.moving ? "移動中止" : "移動",
             () -> {
               requireNode(p);
               w.output = null;
@@ -223,7 +223,7 @@ final class BedrockCircuitUi implements AutoCloseable {
             }));
     buttons.add(
         new BedrockMagicUi.Choice(
-            w.output != null ? "接続を中止" : "ポート接続",
+            w.output != null ? "接続中止" : "接続",
             "connect",
             () -> {
               if (w.output != null) {
@@ -231,10 +231,10 @@ final class BedrockCircuitUi implements AutoCloseable {
                 render(p);
               } else outputs(p, requireNode(p));
             }));
-    buttons.add(new BedrockMagicUi.Choice("詳細・設定", "settings", () -> node(p, requireNode(p))));
+    buttons.add(new BedrockMagicUi.Choice("詳細", "settings", () -> node(p, requireNode(p))));
     buttons.add(
         new BedrockMagicUi.Choice(
-            "ノードを外す",
+            "外す",
             () -> {
               requireNode(p);
               w.removeSelected();
@@ -242,48 +242,61 @@ final class BedrockCircuitUi implements AutoCloseable {
             }));
     buttons.add(
         new BedrockMagicUi.Choice(
-            "元に戻す (" + w.undoCount() + ")",
+            "戻す " + w.undoCount(),
             () -> {
               w.undo();
               render(p);
             }));
     buttons.add(
         new BedrockMagicUi.Choice(
-            "やり直す (" + w.redoCount() + ")",
+            "やり直す " + w.redoCount(),
             () -> {
               w.redo();
               render(p);
             }));
-    buttons.add(new BedrockMagicUi.Choice("名前を変更", () -> rename(p)));
-    buttons.add(new BedrockMagicUi.Choice("構成を検証", "warning", () -> validate(p)));
+    buttons.add(new BedrockMagicUi.Choice("命名", () -> rename(p)));
+    buttons.add(new BedrockMagicUi.Choice("検証", "warning", () -> validate(p)));
     buttons.add(new BedrockMagicUi.Choice(w.dirty() ? "保存 *" : "保存", "save", () -> save(p)));
-    buttons.add(new BedrockMagicUi.Choice("配線を外す", "connect", () -> edges(p)));
-    buttons.add(new BedrockMagicUi.Choice("魔術一覧へ", "back", () -> library(p, 0)));
-    var result =
-        circuits instanceof DefaultCircuitService service
-            ? service.validate(c, p.isOp())
-            : circuits.validate(c);
+    buttons.add(new BedrockMagicUi.Choice("配線解除", "connect", () -> edges(p)));
+    buttons.add(new BedrockMagicUi.Choice("その他", "back", () -> workspaceMenu(p)));
     String summary =
-        (w.dirty() ? "未保存 | " : "保存済み | ")
-            + "ノード "
-            + c.nodes().size()
-            + " / 配線 "
-            + c.edges().size()
-            + "\n";
-    summary +=
-        result.valid()
-            ? "基礎MP " + result.spell().manaCost() + " / 負荷 " + result.spell().runtimeCost()
-            : "構成の問題 "
-                + result.issues().stream().filter(i -> i.severity() == Severity.ERROR).count()
-                + "件（検証ボタンで確認）";
-    summary +=
-        "\n"
-            + (w.moving
-                ? "移動先のマスを選択。使用中のマスとは入れ替えます。"
-                : w.output != null
-                    ? "接続先のノードを選択。入力端子を続けて選択します。"
-                    : "ノードを選択 → 移動・接続・設定。空きマスから欠片を配置できます。");
-    ui.workbench(p, c.name(), summary, buttons);
+        BedrockCircuitPresentation.summary(c, w.dirty(), selected, w.moving, w.output != null);
+    if (w.listMode || !ui.themed()) {
+      var nativeButtons = new ArrayList<BedrockMagicUi.Choice>();
+      for (int index : BedrockCircuitPresentation.listIndexes())
+        nativeButtons.add(buttons.get(index));
+      ui.page(p, c.name() + " / 一覧操作", summary, nativeButtons, 0, () -> workspaceMenu(p));
+    } else ui.workbench(p, c.name(), summary, buttons);
+  }
+
+  private void workspaceMenu(Player p) {
+    var w = state(p);
+    ui.show(
+        p,
+        "工房メニュー",
+        "画面が小さい場合は一覧操作を選べます。編集中の回路と履歴は維持します。",
+        List.of(
+            new BedrockMagicUi.Choice(
+                w.listMode ? "盤面操作へ切り替え" : "一覧操作へ切り替え",
+                () -> {
+                  w.listMode = !w.listMode;
+                  w.cancel();
+                  render(p);
+                }),
+            new BedrockMagicUi.Choice(
+                "操作方法",
+                () ->
+                    ui.show(
+                        p,
+                        "工房の操作",
+                        "空きマスを選択すると欠片を配置できます。\n"
+                            + "配置済みノードを選択すると、接続・設定・移動のメニューを開きます。\n"
+                            + "移動中は移動先、接続中は相手のノードを選んでください。\n"
+                            + "変更後は保存してください。\n"
+                            + "その他から、盤面と一覧操作を切り替えられます。",
+                        List.of(new BedrockMagicUi.Choice("工房へ戻る", () -> render(p))))),
+            new BedrockMagicUi.Choice("魔術一覧へ", () -> library(p, 0)),
+            new BedrockMagicUi.Choice("回路へ戻る", () -> render(p))));
   }
 
   private static String shortName(CircuitNode n) {
@@ -331,7 +344,7 @@ final class BedrockCircuitUi implements AutoCloseable {
     w.cursor = slot;
     w.selected = n == null ? null : n.nodeId();
     if (n == null) palette(p, slot);
-    else render(p);
+    else node(p, n);
   }
 
   private void rename(Player p) {
@@ -457,7 +470,10 @@ final class BedrockCircuitUi implements AutoCloseable {
 
   private void node(Player p, CircuitNode n) {
     List<BedrockMagicUi.Choice> actions = new ArrayList<>();
-    actions.add(new BedrockMagicUi.Choice("欠片の全詳細・レベル別基礎値",()->ui.fragmentInfo(p,fragments.getDefinition(n.fragmentId()),n.level())));
+    actions.add(
+        new BedrockMagicUi.Choice(
+            "欠片の全詳細・レベル別基礎値",
+            () -> ui.fragmentInfo(p, fragments.getDefinition(n.fragmentId()), n.level())));
     actions.add(new BedrockMagicUi.Choice("出力端子を接続", "connect", () -> outputs(p, n)));
     actions.add(new BedrockMagicUi.Choice("設定値を変更", "settings", () -> parameters(p, n)));
     actions.add(new BedrockMagicUi.Choice("このノードの配線を外す", () -> edges(p, n.nodeId())));
@@ -500,7 +516,10 @@ final class BedrockCircuitUi implements AutoCloseable {
       if (key.equals("operator_mana_cost") && !p.isOp()) continue;
       list.add(
           new BedrockMagicUi.Choice(
-              key + ": " + n.parameters().getOrDefault(key, "既定値"), () -> parameter(p, n, key)));
+              BedrockCircuitPresentation.parameterName(key)
+                  + ": "
+                  + n.parameters().getOrDefault(key, "既定値"),
+              () -> parameter(p, n, key)));
     }
     list.add(
         new BedrockMagicUi.Choice(
@@ -520,54 +539,108 @@ final class BedrockCircuitUi implements AutoCloseable {
   }
 
   private void parameter(Player p, CircuitNode n, String key) {
+    var spells = new LinkedHashMap<String, String>();
+    for (var c : circuits.getCircuits(p.getUniqueId()))
+      spells.put(c.circuitId().toString(), c.name());
+    var players = new LinkedHashMap<String, String>();
+    for (var player : org.bukkit.Bukkit.getOnlinePlayers())
+      players.put(player.getUniqueId().toString(), player.getName());
+    var location = p.getLocation();
+    var references =
+        new ParameterSuggestions.References(
+            spells,
+            players,
+            players,
+            Map.of(
+                "x",
+                Double.toString(location.getX()),
+                "y",
+                Double.toString(location.getY()),
+                "z",
+                Double.toString(location.getZ())));
+    var options = ParameterSuggestions.options(n, key, references);
+    if (options.isEmpty()) {
+      parameterInput(p, n, key);
+      return;
+    }
+    var list = new ArrayList<BedrockMagicUi.Choice>();
+    list.add(new BedrockMagicUi.Choice("直接入力する", () -> parameterInput(p, n, key)));
+    list.add(new BedrockMagicUi.Choice("既定値へ戻す", () -> setParameter(p, n, key, "")));
+    for (var option : options)
+      list.add(
+          new BedrockMagicUi.Choice(
+              option.label() + "\n" + option.value(),
+              () -> {
+                String value =
+                    BedrockCircuitPresentation.choiceValue(
+                        key, n.parameters().getOrDefault(key, ""), option.value());
+                setParameter(p, n, key, value);
+              }));
+    ui.page(
+        p,
+        "設定: " + BedrockCircuitPresentation.parameterName(key),
+        "現在: "
+            + n.parameters().getOrDefault(key, "既定値")
+            + (key.equals("restricted") ? "\n候補を選ぶと追加。削除は直接入力で編集できます。" : "\n候補を選ぶか、直接入力できます。"),
+        list,
+        0,
+        () -> parameters(p, n));
+  }
+
+  private void parameterInput(Player p, CircuitNode n, String key) {
     ui.input(
         p,
-        key.equals("operator_mana_cost") ? "OP用 消費MP (0～8192)" : "設定: " + key,
-        List.of(new BedrockFormCodec.Input(key, "空欄: 既定値", n.parameters().getOrDefault(key, ""))),
-        values -> {
-          var w = state(p);
-          var current =
-              w.circuit().nodes().stream()
-                  .filter(x -> x.nodeId().equals(n.nodeId()))
-                  .findFirst()
-                  .orElseThrow();
-          var params = new HashMap<>(current.parameters());
-          String value = values.getFirst();
-          if (value.length() > 256 || value.chars().anyMatch(Character::isISOControl))
-            throw new IllegalArgumentException("入力値が長すぎるか不正です");
-          if (key.equals("operator_mana_cost")) {
-            if (!p.isOp()) throw new IllegalArgumentException("OP権限が必要です");
-            if (!value.isBlank()) {
-              double amount = Double.parseDouble(value);
-              if (!Double.isFinite(amount) || amount < 0 || amount > 8192)
-                throw new IllegalArgumentException("消費MPは0～8192です");
-            }
-          }
-          if (value.isBlank()) params.remove(key);
-          else params.put(key, value);
-          if (params.size() > 32) throw new IllegalArgumentException("設定は32項目までです");
-          var replacement =
-              new CircuitNode(
-                  current.nodeId(),
-                  current.slotIndex(),
-                  current.fragmentInstanceId(),
-                  current.fragmentId(),
-                  current.level(),
-                  params,
-                  current.uiX(),
-                  current.uiY());
-          String error = ExpansionParameters.validate(replacement);
-          if (error != null) throw new IllegalArgumentException(error);
-          update(
-              p,
-              w.circuit()
-                  .withContent(
-                      w.circuit().nodes().stream()
-                          .map(x -> x.nodeId().equals(current.nodeId()) ? replacement : x)
-                          .toList(),
-                      w.circuit().edges()));
-          parameters(p, replacement);
-        });
+        "設定: " + BedrockCircuitPresentation.parameterName(key),
+        List.of(
+            new BedrockFormCodec.Input(
+                BedrockCircuitPresentation.parameterName(key),
+                "空欄: 既定値",
+                n.parameters().getOrDefault(key, ""))),
+        values -> setParameter(p, n, key, values.getFirst()));
+  }
+
+  private void setParameter(Player p, CircuitNode n, String key, String value) {
+    var w = state(p);
+    var current =
+        w.circuit().nodes().stream()
+            .filter(x -> x.nodeId().equals(n.nodeId()))
+            .findFirst()
+            .orElseThrow();
+    var params = new HashMap<>(current.parameters());
+    if (value.length() > 256 || value.chars().anyMatch(Character::isISOControl))
+      throw new IllegalArgumentException("入力値が長すぎるか不正です");
+    if (key.equals("operator_mana_cost")) {
+      if (!p.isOp()) throw new IllegalArgumentException("OP権限が必要です");
+      if (!value.isBlank()) {
+        double amount = Double.parseDouble(value);
+        if (!Double.isFinite(amount) || amount < 0 || amount > 8192)
+          throw new IllegalArgumentException("消費MPは0～8192です");
+      }
+    }
+    if (value.isBlank()) params.remove(key);
+    else params.put(key, value);
+    if (params.size() > 32) throw new IllegalArgumentException("設定は32項目までです");
+    var replacement =
+        new CircuitNode(
+            current.nodeId(),
+            current.slotIndex(),
+            current.fragmentInstanceId(),
+            current.fragmentId(),
+            current.level(),
+            params,
+            current.uiX(),
+            current.uiY());
+    String error = ExpansionParameters.validate(replacement);
+    if (error != null) throw new IllegalArgumentException(error);
+    update(
+        p,
+        w.circuit()
+            .withContent(
+                w.circuit().nodes().stream()
+                    .map(x -> x.nodeId().equals(current.nodeId()) ? replacement : x)
+                    .toList(),
+                w.circuit().edges()));
+    parameters(p, replacement);
   }
 
   private boolean matches(Player p, String id) {
