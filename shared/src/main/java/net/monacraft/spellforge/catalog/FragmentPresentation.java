@@ -103,7 +103,7 @@ public final class FragmentPresentation {
         put(values, "IF", "&7因果審判《ジャッジメント》", "条件の真偽で実行経路を選択", "条件 分岐 真偽");
         put(values, "AND", "&2双律連結《デュアル・コード》", "二つの条件が共に真か判定", "論理積 AND 条件");
         put(values, "OR", "&e可能性解放《オルタナティヴ》", "いずれかの条件が真か判定", "論理和 OR 条件");
-        put(values, "NOT", "&8理外反転《アンチノミー》", "条件の真偽を反転", "否定 NOT 反転");
+        put(values, "NOT", "&8理外反転《アンチノミー》", "真偽条件を反転し、真なら偽、偽なら真を後続の条件処理へ出力する", "否定 NOT 反転");
         put(values, "DELAY", "&b時牢遅延《クロノ・プリズン》", "次の術式発動を遅延", "遅延 時間 待機");
         put(values, "REPEAT", "&4永劫輪廻《エターナル・リカー》", "接続した術式を反復実行", "反復 繰り返し ループ");
         put(values, "COMPARE", "&f天秤演算《リブラ・カリキュラス》", "二つの数値を比較して真偽を出力", "比較 数値 演算");
@@ -165,7 +165,7 @@ public final class FragmentPresentation {
         put(values, "CLAMP", "&6数値制限《クランプ》", "数値入力を設定した下限と上限の範囲に収める", "数値 上限 下限 制限");
         put(values, "SIGNAL_LATCH", "&9信号保持《シグナル・ラッチ》", "一度受けた真信号をリセット入力まで保持する", "信号 保持 ラッチ リセット");
 
-        ExpansionCatalog.ALL.forEach(e -> put(values, e.id(), "&b"+e.name(), e.name()+"（Lv.1～5、詳細は拡張魔術ガイド）", e.id()));
+        ExpansionCatalog.ALL.forEach(e -> put(values, e.id(), "&b"+e.name(), ExpansionDescriptions.get(e.id()), e.id()));
         return Map.copyOf(values);
     }
 

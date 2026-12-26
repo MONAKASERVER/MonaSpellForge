@@ -457,6 +457,7 @@ final class BedrockCircuitUi implements AutoCloseable {
 
   private void node(Player p, CircuitNode n) {
     List<BedrockMagicUi.Choice> actions = new ArrayList<>();
+    actions.add(new BedrockMagicUi.Choice("欠片の全詳細・レベル別基礎値",()->ui.fragmentInfo(p,fragments.getDefinition(n.fragmentId()),n.level())));
     actions.add(new BedrockMagicUi.Choice("出力端子を接続", "connect", () -> outputs(p, n)));
     actions.add(new BedrockMagicUi.Choice("設定値を変更", "settings", () -> parameters(p, n)));
     actions.add(new BedrockMagicUi.Choice("このノードの配線を外す", () -> edges(p, n.nodeId())));

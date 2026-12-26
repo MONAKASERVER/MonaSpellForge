@@ -199,6 +199,8 @@ final class BedrockMagicUi implements Listener, AutoCloseable {
     return true;
   }
 
+  void fragmentInfo(Player p,FragmentDefinition definition,int level){show(p,"欠片の詳細",String.join("\n\n",net.monacraft.spellforge.catalog.FragmentDetails.lines(definition,level,true)),List.of(new Choice("編集中の回路へ",()->editor.resume(p)),new Choice("魔導装備へ",()->root(p)),new Choice("閉じる",()->{})));}
+
   void root(Player p) {
     JsonObject data = rig.snapshot(p, "", 0, "");
     List<Choice> choices = new ArrayList<>();

@@ -85,6 +85,7 @@ final class DefaultFragmentService implements FragmentService {
     }
 
     @Override public FragmentDefinition getDefinition(String fragmentId) { return catalog.get(fragmentId); }
+    List<String> definitionIds(){return catalog.all().stream().map(FragmentDefinition::id).sorted().toList();}
     List<String> rarityTiers() {
         return catalog.all().stream().map(FragmentDefinition::rarity).distinct()
                 .sorted(Comparator.comparingInt(DefaultFragmentService::rarityOrder)).toList();
@@ -122,15 +123,16 @@ final class DefaultFragmentService implements FragmentService {
         FragmentPresentation.Entry presentation = FragmentPresentation.get(definition.id());
         meta.displayName(LEGACY.deserialize("&8【&5魔術欠片&8】 " + presentation.legacyName()));
         LevelParameters parameters = definition.levels().get(level);
-        meta.lore(List.of(
-                LEGACY.deserialize("&7原典識別: &f" + definition.id()),
-                LEGACY.deserialize("&b階位: &fLv." + level + " &8/ &7" + definition.maxLevel()),
-                LEGACY.deserialize("&6系統: &f" + FragmentPresentation.categoryName(definition.category())),
-                LEGACY.deserialize("&dレアリティ: &f" + definition.rarity()),
-                LEGACY.deserialize("&7" + presentation.description()),
-                LEGACY.deserialize("&9消費魔力: &f" + (int) Math.ceil(parameters.manaCost()) + " &8| &e実行負荷: &f" + parameters.runtimeCost()),
-                LEGACY.deserialize("&8個体識別: " + instanceId.toString().substring(0, 8))
-        ));
+        var lore = new ArrayList<net.kyori.adventure.text.Component>();
+        lore.add(LEGACY.deserialize("&7原典識別: &f"+definition.id()));
+        lore.add(LEGACY.deserialize("&b階位: &fLv."+level+" &8/ &7"+definition.maxLevel()));
+        lore.add(LEGACY.deserialize("&6系統: &f"+FragmentPresentation.categoryName(definition.category())));
+        lore.add(LEGACY.deserialize("&dレアリティ: &f"+definition.rarity()));
+        for(String line:net.monacraft.spellforge.catalog.FragmentDetails.wrap(presentation.description(),52))lore.add(LEGACY.deserialize("&7"+line));
+        lore.add(LEGACY.deserialize("&9消費魔力: &f"+(int)Math.ceil(parameters.manaCost())+" &8| &e実行負荷: &f"+parameters.runtimeCost()));
+        lore.add(LEGACY.deserialize("&bゲーム内で効果・端子・全レベルを確認:"));
+        lore.add(LEGACY.deserialize("&f/msf info "+definition.id()+" "+level));
+        lore.add(LEGACY.deserialize("&8個体識別: "+instanceId.toString().substring(0,8)));meta.lore(lore);
         meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
     }
 

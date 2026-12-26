@@ -1,5 +1,7 @@
 # MonaSpellForge
 
+alpha.33は追加欠片103種類の省略説明を個別の効果説明へ置き換え、全210種類のゲーム内詳細・端子・レベル表を追加します。Modは右クリックから全文表示、Modなしは `/msf info <ID>`、統合版はノード詳細から開けます。[操作と更新](docs/fragment-descriptions-alpha33-ja.md) / [全210種類の詳細](docs/MAGIC_FRAGMENT_DETAILS_JA.md)。Mod画面の更新にはFabric alpha.33が必要です。
+
 alpha.32は統合版JSON UIに、直接選べる5×5盤面、配線表示、ノードの移動・入れ替え、20段階の元に戻す／やり直す、欠片検索・分類、設定編集を追加します。[ノード工房の操作・制限・検証](docs/bedrock-workbench-alpha32-ja.md)。Switch／PEの実描画・操作は未検証です。
 
 alpha.31は統合版向けの水色半透明JSON UIを追加します。MonaSpellForgeの画面だけをテーマ化し、標準フォームのタッチ・コントローラー操作を再利用します。[JSON UIの導入・制限・復旧方法](docs/bedrock-json-ui-alpha31-ja.md)。Switch／PE実機の表示・操作は未検証です。
@@ -35,8 +37,8 @@ $env:JAVA_HOME='C:\path\to\jdk-25'
 
 成果物:
 
-- `paper/build/libs/MonaSpellForge-Paper-2.0.0-alpha.32.jar`
-- `fabric/build/libs/MonaSpellForge-Fabric-26.1.2-2.0.0-alpha.32.jar`
+- `paper/build/libs/MonaSpellForge-Paper-2.0.0-alpha.33.jar`
+- `fabric/build/libs/MonaSpellForge-Fabric-26.1.2-2.0.0-alpha.33.jar`
 
 Paper JARをサーバーの`plugins`へ、Fabric JARを各Javaクライアントの`mods`へ配置します。ModがないJava版・統合版は54スロットのサーバーGUIを利用できます。
 

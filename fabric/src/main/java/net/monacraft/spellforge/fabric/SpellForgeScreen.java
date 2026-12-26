@@ -939,6 +939,7 @@ public final class SpellForgeScreen extends Screen {
         LevelParameters parameters = definition.levels().get(level);
         List<String> lines = new ArrayList<>();
         lines.add(presentation.description());
+        lines.add("右クリック → 詳細表示で端子・全レベルを確認");
         lines.add("威力 " + decimal(parameters.power()) + " ・ 射程 " + decimal(parameters.range()) + " ・ 持続 " + decimal(parameters.duration()));
         lines.add("消費魔力 " + (int) Math.ceil(parameters.manaCost()) + " ・ 実行負荷 " + parameters.runtimeCost());
         if (issue != null) lines.add("警告: " + issue.message());
@@ -946,27 +947,24 @@ public final class SpellForgeScreen extends Screen {
     }
 
     private void drawTooltip(GuiGraphicsExtractor graphics, int mouseX, int mouseY, String title, List<String> lines, int accent) {
-        int tooltipWidth = 248;
-        int tooltipHeight = 25 + lines.size() * 13;
-        int x = Math.min(width - tooltipWidth - 6, mouseX + 12);
-        int y = Math.min(height - tooltipHeight - 6, mouseY + 10);
-        x = Math.max(6, x);
-        y = Math.max(6, y);
-        drawMinecraftPanel(graphics, x, y, tooltipWidth, tooltipHeight, 0xFF202832);
-        graphics.fill(x + 3, y + 3, x + 7, y + tooltipHeight - 3, accent);
-        textAt(graphics, fit(title, tooltipWidth - 24), x + 13, y + 8, TEXT_PRIMARY, true);
-        for (int index = 0; index < lines.size(); index++) {
-            int color = lines.get(index).startsWith("警告") ? STATUS_ERROR : TEXT_MUTED;
-            textAt(graphics, fit(lines.get(index), tooltipWidth - 24), x + 13, y + 23 + index * 13, color, false);
-        }
+        int tooltipWidth = Math.min(320,width-12);
+        List<String> wrapped=new ArrayList<>();
+        for(String line:lines){var row=new StringBuilder();for(int cp:line.codePoints().toArray()){String next=row.toString()+new String(Character.toChars(cp));if(font.width(next)>tooltipWidth-24&&!row.isEmpty()){wrapped.add(row.toString());row.setLength(0);}row.appendCodePoint(cp);}wrapped.add(row.toString());}
+        int maxRows=Math.max(1,(height-42)/13);
+        if(wrapped.size()>maxRows){wrapped=new ArrayList<>(wrapped.subList(0,maxRows));wrapped.set(maxRows-1,"右クリックの詳細表示で全文を確認");}
+        int tooltipHeight=25+wrapped.size()*13;
+        int x=Math.max(6,Math.min(width-tooltipWidth-6,mouseX+12));int y=Math.max(6,Math.min(height-tooltipHeight-6,mouseY+10));
+        drawMinecraftPanel(graphics,x,y,tooltipWidth,tooltipHeight,0xFF202832);graphics.fill(x+3,y+3,x+7,y+tooltipHeight-3,accent);
+        textAt(graphics,fit(title,tooltipWidth-24),x+13,y+8,TEXT_PRIMARY,true);
+        for(int i=0;i<wrapped.size();i++)textAt(graphics,wrapped.get(i),x+13,y+23+i*13,wrapped.get(i).startsWith("警告")?STATUS_ERROR:TEXT_MUTED,false);
     }
 
     private void drawContextMenu(GuiGraphicsExtractor graphics, ContextMenu menu, int mouseX, int mouseY) {
         CircuitNode contextNode = menu.nodeId == null ? null : node(menu.nodeId);
         List<String> labels = menu.nodeId == null ? List.of("ノードを追加")
                 : contextNode != null && contextNode.fragmentId().equals("ARCSYS_CORE")
-                ? List.of("Mod内でコード編集", "VS Codeで編集", "ArcSys制御パネル", "ノードを複製", "ノードをしまう", "ノードを追加")
-                : List.of("欠片の設定", "ノードを複製", "ノードをしまう", "ノードを追加");
+                ? List.of("欠片の詳しい説明", "Mod内でコード編集", "VS Codeで編集", "ArcSys制御パネル", "ノードを複製", "ノードをしまう", "ノードを追加")
+                : List.of("欠片の詳しい説明", "欠片の設定", "ノードを複製", "ノードをしまう", "ノードを追加");
         int menuWidth = 156;
         int menuHeight = labels.size() * 22 + 6;
         int x = Math.min(menu.x, width - menuWidth - 4);
@@ -1059,6 +1057,7 @@ public final class SpellForgeScreen extends Screen {
             contextMenu = new ContextMenu(mouseX, mouseY, node == null ? null : node.nodeId());
             return true;
         }
+        if(topWindow==Panel.PALETTE&&button==1){OwnedFragment item=paletteAt(mouseX,mouseY);if(item!=null){minecraft.setScreen(new FragmentDetailsScreen(this,definition(item.fragmentId()),item.level()));return true;}}
         if (button != 0) return false;
 
         PortHit port = topWindow == Panel.CANVAS ? portAt(mouseX, mouseY, boxes) : null;
@@ -1288,8 +1287,8 @@ public final class SpellForgeScreen extends Screen {
         CircuitNode contextNode = menu.nodeId == null ? null : node(menu.nodeId);
         List<ContextAction> actions = menu.nodeId == null ? List.of(ContextAction.SEARCH)
                 : contextNode != null && contextNode.fragmentId().equals("ARCSYS_CORE")
-                ? List.of(ContextAction.EDIT_CORE_IN_MOD, ContextAction.EDIT_CORE_VSCODE, ContextAction.CONFIGURE_CORE, ContextAction.DUPLICATE, ContextAction.STOW, ContextAction.SEARCH)
-                : List.of(ContextAction.SETTINGS, ContextAction.DUPLICATE, ContextAction.STOW, ContextAction.SEARCH);
+                ? List.of(ContextAction.DETAILS, ContextAction.EDIT_CORE_IN_MOD, ContextAction.EDIT_CORE_VSCODE, ContextAction.CONFIGURE_CORE, ContextAction.DUPLICATE, ContextAction.STOW, ContextAction.SEARCH)
+                : List.of(ContextAction.DETAILS, ContextAction.SETTINGS, ContextAction.DUPLICATE, ContextAction.STOW, ContextAction.SEARCH);
         int width = 156;
         int x = Math.min(menu.x, this.width - width - 4);
         int height = actions.size() * 22 + 6;
@@ -1304,6 +1303,7 @@ public final class SpellForgeScreen extends Screen {
                 windows.show(Panel.PALETTE); if (windows.window(Panel.PALETTE).collapsed) windows.collapse(Panel.PALETTE); rebuildWidgets();
                 if (searchBox != null) { searchBox.setFocused(true); setFocused(searchBox); VivecraftCompat.focusTextInput(); }
             }
+            case DETAILS -> {CircuitNode selected=node(menu.nodeId);if(selected!=null)minecraft.setScreen(new FragmentDetailsScreen(this,definition(selected.fragmentId()),selected.level()));}
             case SETTINGS -> {CircuitNode selected=node(menu.nodeId);if(selected!=null)minecraft.setScreen(new NodeParametersScreen(this,selected,parameters->{saveHistory();circuit=circuit.withContent(circuit.nodes().stream().map(n->n.nodeId().equals(selected.nodeId())?new CircuitNode(n.nodeId(),n.slotIndex(),n.fragmentInstanceId(),n.fragmentId(),n.level(),parameters,n.uiX(),n.uiY()):n).toList(),circuit.edges());refreshValidation();}));}
             case STOW -> stowNode(menu.nodeId);
             case DUPLICATE -> duplicateNode(menu.nodeId);
@@ -1806,7 +1806,7 @@ public final class SpellForgeScreen extends Screen {
     @Override
     public boolean isPauseScreen() { return false; }
 
-    private enum ContextAction { SETTINGS, EDIT_CORE_IN_MOD, EDIT_CORE_VSCODE, CONFIGURE_CORE, DUPLICATE, STOW, SEARCH }
+    private enum ContextAction { DETAILS, SETTINGS, EDIT_CORE_IN_MOD, EDIT_CORE_VSCODE, CONFIGURE_CORE, DUPLICATE, STOW, SEARCH }
     private enum CategoryTab {
         ALL("全部", null), TRIGGER("発動", Category.TRIGGER), ELEMENT("属性", Category.ELEMENT),
         SHAPE("形状", Category.SHAPE), TARGET("対象", Category.TARGET), MODIFIER("補助", Category.MODIFIER),

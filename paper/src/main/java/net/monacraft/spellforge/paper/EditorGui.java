@@ -361,7 +361,7 @@ final class EditorGui implements Listener {
     private static int indexOf(int slot) { for (int i = 0; i < GRID.length; i++) if (GRID[i] == slot) return i; return -1; }
     private static ItemStack item(Material material, String name, NamedTextColor color, List<String> lore) {
         ItemStack item = new ItemStack(material); ItemMeta meta = item.getItemMeta(); meta.displayName(Component.text(name, color));
-        meta.lore(lore.stream().map(line -> Component.text(line, NamedTextColor.GRAY)).toList()); item.setItemMeta(meta); return item;
+        meta.lore(lore.stream().flatMap(line -> net.monacraft.spellforge.catalog.FragmentDetails.wrap(line,52).stream()).map(line -> Component.text(line, NamedTextColor.GRAY)).toList()); item.setItemMeta(meta); return item;
     }
     private static NamedTextColor color(String rarity) { return switch (rarity) { case "LEGENDARY" -> NamedTextColor.GOLD; case "EPIC" -> NamedTextColor.LIGHT_PURPLE; case "RARE" -> NamedTextColor.AQUA; case "COMMON" -> NamedTextColor.GRAY; default -> NamedTextColor.GREEN; }; }
     private static final class Session {

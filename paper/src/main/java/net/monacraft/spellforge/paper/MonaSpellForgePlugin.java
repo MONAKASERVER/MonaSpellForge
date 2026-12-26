@@ -109,6 +109,8 @@ public final class MonaSpellForgePlugin extends JavaPlugin {
             getServer().getMessenger().registerIncomingPluginChannel(this,ProtocolBridge.CHANNEL,bridge);
             getServer().getMessenger().registerOutgoingPluginChannel(this,ProtocolBridge.CHANNEL);
             MsfCommand commands=new MsfCommand(this,customFragments,fragments,circuits,spells,editor,bridge,webEditor,upgrades,stones,swords,equipment,database,arcRuntime,arcCores);
+            commands.bedrockUi(bedrockUi);
+            Bukkit.getPluginManager().registerEvents(new FragmentAppearanceListener(this,fragments),this);
             getCommand("msf").setExecutor(commands);getCommand("msf").setTabCompleter(commands);
             Bukkit.getScheduler().runTaskTimer(this,()->editor.cleanup(getConfig().getLong("editor.session-timeout-seconds",900)*1000L),1200L,1200L);
             Bukkit.getScheduler().runTaskTimer(this,()->database.cleanupExpiredArcState(System.currentTimeMillis(),1000),1200L,1200L);

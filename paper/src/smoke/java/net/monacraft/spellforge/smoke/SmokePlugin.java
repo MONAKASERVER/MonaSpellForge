@@ -26,6 +26,27 @@ public final class SmokePlugin extends JavaPlugin implements Listener {
     if (!getServer().getIp().equals("127.0.0.1"))
       throw new IllegalStateException("Smoke tests require a loopback-only server");
     getServer().getPluginManager().registerEvents(this, this);
+    if(Boolean.getBoolean("monaspellforge.descriptionSmoke")){
+      Bukkit.getScheduler().runTaskLater(this,()->{
+        try{
+          FragmentService service=Objects.requireNonNull(Bukkit.getServicesManager().load(FragmentService.class));
+          var owner=Bukkit.getOfflinePlayer(UUID.fromString("0d12e87c-13b9-4b27-bbb1-f787dad1bf3a"));
+          var plain=net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText();int checked=0;
+          for(var def:FragmentCatalog.defaults().all()){
+            var item=service.createItems(owner,def.id(),1,1,"description-smoke").getFirst();
+            var before=service.validateItem(item,owner);check(before.valid(),def.id()+" issued signature valid");
+            if(def.id().equals("CUSTOM_FRAGMENT"))continue;
+            var meta=item.getItemMeta();meta.lore(List.of(net.kyori.adventure.text.Component.text("詳細は拡張魔術ガイド")));item.setItemMeta(meta);service.refreshAppearance(item);
+            String lore=String.join("",item.getItemMeta().lore().stream().map(plain::serialize).toList());
+            check(lore.contains(FragmentPresentation.get(def.id()).description()),def.id()+" full effect is preserved in wrapped lore");
+            check(!lore.contains("詳細は拡張魔術ガイド"),def.id()+" placeholder removed");
+            var after=service.validateItem(item,owner);check(after.valid()&&before.instance().equals(after.instance())&&item.getAmount()==1,def.id()+" appearance refresh preserves signature and identity");checked++;
+          }
+          check(checked==209,"all standard fragment lore refreshed; custom player descriptions left intact");
+          getLogger().info("DESCRIPTION_SMOKE_PASS entries="+checked);Bukkit.shutdown();
+        }catch(Exception e){getLogger().severe("DESCRIPTION_SMOKE_FAIL "+e);Bukkit.shutdown();}
+      },30);return;
+    }
     getServer()
         .getScheduler()
         .runTaskLater(
