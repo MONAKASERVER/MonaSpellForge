@@ -96,6 +96,12 @@ public final class SmokePlugin extends JavaPlugin implements Listener {
       p.teleport(origin);
       CircuitService circuits =
           Objects.requireNonNull(getServer().getServicesManager().load(CircuitService.class));
+      if (Boolean.getBoolean("monaspellforge.equipmentSmoke")) {
+        equipmentChecks(p, circuits);
+        report(true, null);
+        Bukkit.getScheduler().runTaskLater(this, Bukkit::shutdown, 30);
+        return;
+      }
       SpellService spells =
           Objects.requireNonNull(getServer().getServicesManager().load(SpellService.class));
       FragmentService fragments =
@@ -273,6 +279,134 @@ public final class SmokePlugin extends JavaPlugin implements Listener {
     } finally {
       getServer().getScheduler().runTaskLater(this, Bukkit::shutdown, 20);
     }
+  }
+
+  private Circuit named(Circuit c, String name) {
+    return new Circuit(
+        c.circuitId(),
+        c.ownerId(),
+        name,
+        c.revision(),
+        c.schemaVersion(),
+        c.nodes(),
+        c.edges(),
+        c.createdAt(),
+        c.updatedAt());
+  }
+
+  private Object invoke(Object target, String name, Object... args) throws Exception {
+    var method =
+        Arrays.stream(target.getClass().getDeclaredMethods())
+            .filter(m -> m.getName().equals(name) && m.getParameterCount() == args.length)
+            .findFirst()
+            .orElseThrow();
+    method.setAccessible(true);
+    return method.invoke(target, args);
+  }
+
+  private void equipmentChecks(Player p, CircuitService circuits) throws Exception {
+    var plugin = Bukkit.getPluginManager().getPlugin("MonaSpellForge");
+    var field = plugin.getClass().getDeclaredField("equipment");
+    field.setAccessible(true);
+    Object equipment = field.get(plugin);
+    var kindKey = new NamespacedKey(plugin, "spell_equipment_kind");
+    var ownerKey = new NamespacedKey(plugin, "spell_equipment_owner");
+    var stageKey = new NamespacedKey(plugin, "philosopher_stage");
+    var instanceKey = new NamespacedKey(plugin, "spell_equipment_instance");
+    p.setOp(false);
+    p.getInventory().clear();
+    Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "msf equipmentrandom give " + p.getName());
+    var reward = p.getInventory().getItem(0);
+    check(
+        reward != null && reward.hasItemMeta(),
+        "console random command gives one equipment to non-OP target");
+    var pdc = reward.getItemMeta().getPersistentDataContainer();
+    check(
+        p.getUniqueId()
+            .toString()
+            .equals(pdc.get(ownerKey, org.bukkit.persistence.PersistentDataType.STRING)),
+        "random reward belongs to named recipient");
+    check(
+        pdc.get(stageKey, org.bukkit.persistence.PersistentDataType.INTEGER) == 1,
+        "random equipment begins at stage I");
+    check(
+        pdc.get(kindKey, org.bukkit.persistence.PersistentDataType.STRING) != null,
+        "random equipment has signed kind");
+    p.performCommand("msf equipmentrandom give " + p.getName());
+    check(p.getInventory().getItem(1) == null, "non-OP cannot invoke random give");
+    p.setOp(true);
+    p.performCommand("msf equipmentrandom give %player%");
+    check(
+        p.getInventory().getItem(1) == null,
+        "unresolved placeholder never falls back to OP sender");
+    Class<?> kind =
+        Arrays.stream(equipment.getClass().getDeclaredClasses())
+            .filter(c -> c.getSimpleName().equals("Kind"))
+            .findFirst()
+            .orElseThrow();
+    Object grimoire =
+        Arrays.stream(kind.getEnumConstants())
+            .filter(v -> v.toString().equals("GRIMOIRE"))
+            .findFirst()
+            .orElseThrow();
+    org.bukkit.inventory.ItemStack item =
+        (org.bukkit.inventory.ItemStack) invoke(equipment, "create", p, grimoire, 1);
+    p.getInventory().setItemInMainHand(item);
+    var plain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText();
+    check(
+        plain
+            .serialize((net.kyori.adventure.text.Component) invoke(equipment, "selectedSpell", p))
+            .equals("選択魔術: 未登録"),
+        "held empty equipment shows unregistered spell");
+    Circuit first = named(spell(p, "FIRE", "BEAM"), "炎弾検証"),
+        second = named(spell(p, "ICE", "BEAM"), "氷弾検証");
+    var savedFirst = circuits.save(first, 0);
+    var savedSecond = circuits.save(second, 0);
+    check(savedFirst.saved() && savedSecond.saved(), "HUD test circuits saved");
+    String instance =
+        item.getItemMeta()
+            .getPersistentDataContainer()
+            .get(instanceKey, org.bukkit.persistence.PersistentDataType.STRING);
+    invoke(
+        equipment,
+        "manageEquipment",
+        p,
+        instance,
+        "bind",
+        savedFirst.circuit().circuitId().toString());
+    invoke(
+        equipment,
+        "manageEquipment",
+        p,
+        instance,
+        "bind",
+        savedSecond.circuit().circuitId().toString());
+    check(
+        plain
+            .serialize((net.kyori.adventure.text.Component) invoke(equipment, "selectedSpell", p))
+            .equals("選択魔術: " + first.name()),
+        "HUD resolves equipped first circuit");
+    check(
+        Boolean.TRUE.equals(
+            invoke(equipment, "selectRadial", p, instance, second.circuitId().toString())),
+        "radial selects second circuit");
+    check(
+        plain
+            .serialize((net.kyori.adventure.text.Component) invoke(equipment, "selectedSpell", p))
+            .equals("選択魔術: " + second.name()),
+        "HUD immediately follows radial selection");
+    item = p.getInventory().getItemInMainHand();
+    p.getInventory().setItemInMainHand(new org.bukkit.inventory.ItemStack(Material.STONE));
+    p.getInventory().setItemInOffHand(item);
+    check(invoke(equipment, "selectedSpell", p) != null, "offhand equipment is supported");
+    p.getInventory().setItemInOffHand(new org.bukkit.inventory.ItemStack(Material.AIR));
+    check(
+        invoke(equipment, "selectedSpell", p) == null,
+        "ordinary item removes selected-spell suffix");
+    p.getInventory().setItemInMainHand(item);
+    var hudField = plugin.getClass().getDeclaredField("hud");
+    hudField.setAccessible(true);
+    invoke(hudField.get(plugin), "renderAll");
   }
 
   private void report(boolean success, String error) {

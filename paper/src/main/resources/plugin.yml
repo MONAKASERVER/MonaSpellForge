@@ -8,7 +8,7 @@ softdepend: [Vault, MythicMobs, floodgate, WorldGuard, Skript, mcMMO]
 commands:
   msf:
     description: MonaSpellForge
-    usage: /msf [open|web|spell|stone|equipment|fragment|fragmentrandom|reload|debug|admin]
+    usage: /msf [open|web|spell|stone|equipment|equipmentrandom|fragment|fragmentrandom|reload|debug|admin]
     permission: monaspellforge.use
 permissions:
   monaspellforge.use: {default: true}
@@ -17,6 +17,7 @@ permissions:
   monaspellforge.admin.fragmentrandom.give: {default: op}
   monaspellforge.admin.stone.give: {default: op}
   monaspellforge.admin.equipment.give: {default: op}
+  monaspellforge.admin.equipmentrandom.give: {default: op}
   monaspellforge.admin.reload: {default: op}
   monaspellforge.admin.audit: {default: op}
   monaspellforge.admin.stopcasts: {default: op}

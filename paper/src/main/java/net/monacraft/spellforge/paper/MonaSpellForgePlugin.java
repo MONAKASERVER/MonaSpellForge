@@ -62,7 +62,7 @@ public final class MonaSpellForgePlugin extends JavaPlugin {
             FragmentStorageService fragmentStorage = new FragmentStorageService(fragments,database);
             SwordSpellService swords = new SwordSpellService(this,circuits,spells,integrity);
             equipment = new SpellEquipmentService(this,circuits,spells,integrity,fragments,mana);
-            if (hud != null) hud.setSupplement(equipment::observation);
+            if (hud != null) { hud.setSupplement(equipment::observation); hud.setSelection(equipment::selectedSpell); }
             ProtocolBridge bridge = new ProtocolBridge(this,circuits,fragments,embedding,database,spells,arcSys,equipment);
 
             Bukkit.getServicesManager().register(FragmentService.class,fragments,this,ServicePriority.Normal);

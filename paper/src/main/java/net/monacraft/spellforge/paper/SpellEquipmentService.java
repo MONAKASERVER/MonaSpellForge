@@ -55,6 +55,9 @@ final class SpellEquipmentService implements Listener {
         final String display; final Material material; final int maxSlots;
         Kind(String display, Material material, int maxSlots) { this.display = display; this.material = material; this.maxSlots = maxSlots; }
         static Kind parse(String value) { return valueOf(value.toUpperCase(Locale.ROOT)); }
+        static Kind random(java.util.random.RandomGenerator random) {
+            Kind[] kinds=values(); return kinds[random.nextInt(kinds.length)];
+        }
     }
 
     private static final int SCHEMA = 1;
@@ -67,6 +70,7 @@ final class SpellEquipmentService implements Listener {
     private final ManaService mana;
     private final Plugin plugin;
     private final EquipmentSelections selectedSlots = new EquipmentSelections();
+    private final SelectedSpellNames selectedNames;
     private final Map<UUID, Long> staffCharging = new ConcurrentHashMap<>();
     private final Map<String, Long> passiveCooldowns = new ConcurrentHashMap<>();
     private final Map<UUID, BowCast> bowCasts = new ConcurrentHashMap<>();
@@ -82,6 +86,7 @@ final class SpellEquipmentService implements Listener {
 
     SpellEquipmentService(Plugin plugin, CircuitService circuits, DefaultSpellService spells, IntegrityService integrity,
                           FragmentService fragments, ManaService mana) {
+        this.selectedNames = new SelectedSpellNames(circuits::getCircuit, System::nanoTime);
         this.plugin = plugin; this.circuits = circuits; this.spells = spells; this.integrity = integrity; this.fragments = fragments; this.mana = mana;
         kindKey = new NamespacedKey(plugin, "spell_equipment_kind"); ownerKey = new NamespacedKey(plugin, "spell_equipment_owner");
         instanceKey = new NamespacedKey(plugin, "spell_equipment_instance"); slotsKey = new NamespacedKey(plugin, "spell_equipment_slots");
@@ -93,7 +98,7 @@ final class SpellEquipmentService implements Listener {
     }
 
     void close() {
-        effectTask.cancel(); placed.clear(); staffCharging.clear(); selectedSlots.clear(); observations.clear();
+        effectTask.cancel(); selectedNames.clear(); placed.clear(); staffCharging.clear(); selectedSlots.clear(); observations.clear();
         passiveCooldowns.clear(); bowCasts.clear(); talismans.clear(); talismanCooldowns.clear();
     }
 
@@ -169,13 +174,23 @@ final class SpellEquipmentService implements Listener {
         observations.put(player.getUniqueId(), observation);
         if (!plugin.getConfig().getBoolean("hud.enabled", true)) player.sendActionBar(observation);
     }
+    Component selectedSpell(Player player) {
+        Data data=read(player.getInventory().getItemInMainHand(),player);
+        if(data==null)data=read(player.getInventory().getItemInOffHand(),player);
+        if(data==null)return null;
+        String entry=data.slots.isEmpty()?null:data.slots.get(selectedSlots.index(player.getUniqueId(),data.instance,data.slots));
+        return Component.text("選択魔術: "+selectedNames.name(player.getUniqueId(),entry),NamedTextColor.AQUA);
+    }
+    ItemStack createRandom(Player owner) {
+        return create(owner,Kind.random(java.util.concurrent.ThreadLocalRandom.current()),1);
+    }
     Component observation(Player player) { return observations.get(player.getUniqueId()); }
     boolean isEquipment(ItemStack item) { return item != null && item.hasItemMeta() && item.getItemMeta().getPersistentDataContainer().has(kindKey, PersistentDataType.STRING); }
 
     @EventHandler public void quit(org.bukkit.event.player.PlayerQuitEvent event) {
         UUID owner = event.getPlayer().getUniqueId();
         placed.values().removeIf(focus -> focus.owner.equals(owner)); selectedSlots.remove(owner); staffCharging.remove(owner);
-        observations.remove(owner);
+        observations.remove(owner); selectedNames.remove(owner);
         passiveCooldowns.keySet().removeIf(key -> key.startsWith(owner.toString()));
     }
 

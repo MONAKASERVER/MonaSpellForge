@@ -1,5 +1,7 @@
 # MonaSpellForge
 
+Paper alpha.28は `/msf equipmentrandom give <player>` と、魔術装備を持っている間の「選択魔術」アクションバー表示に対応しています。[魔術装備の操作・ガチャ設定](docs/magic-equipment-ja.md)。クライアントModの更新は不要です。
+
 Fabric alpha.27は最大3モニターに対応しています。ゲーム内工房の「3画面」から、回路と欠片・詳細設定を2つの独立したOSウィンドウへ出せます。追加・配線・命名・設定変更はゲーム内と同期します。[使い方と検証範囲](docs/multi-monitor-ja.md)。クライアントのみの更新で、Paperの更新・サーバー再起動は不要です。
 
 Fabric alpha.24では、回路画面を移動・サイズ変更できる5つのウィンドウへ変更しました。Gで工房操作と通常プレイを切り替え、ピン留め窓はHUDとして残せます。VivecraftのGUIポインターとVRキーボードの任意連携も追加しています（VR実機は未検証）。[可動ウィンドウ・VRの操作ガイド](docs/workspace-and-vr-ja.md)を参照してください。Paper alpha.22と組み合わせて利用できます。
@@ -25,8 +27,8 @@ $env:JAVA_HOME='C:\path\to\jdk-25'
 
 成果物:
 
-- `paper/build/libs/MonaSpellForge-Paper-2.0.0-alpha.27.jar`
-- `fabric/build/libs/MonaSpellForge-Fabric-26.1.2-2.0.0-alpha.27.jar`
+- `paper/build/libs/MonaSpellForge-Paper-2.0.0-alpha.28.jar`
+- `fabric/build/libs/MonaSpellForge-Fabric-26.1.2-2.0.0-alpha.28.jar`
 
 Paper JARをサーバーの`plugins`へ、Fabric JARを各Javaクライアントの`mods`へ配置します。ModがないJava版・統合版は54スロットのサーバーGUIを利用できます。
 
