@@ -13,14 +13,18 @@ final class FragmentDetailsScreen extends Screen {
   private final Screen parent;
   private final FragmentDefinition definition;
   private final int level;
+  private final net.monacraft.spellforge.model.CustomFragmentInfo custom;
   private List<String> lines = List.of();
   private int offset, rows;
 
   FragmentDetailsScreen(Screen parent, FragmentDefinition definition, int level) {
+    this(parent,definition,level,null);
+  }
+  FragmentDetailsScreen(Screen parent,FragmentDefinition definition,int level,net.monacraft.spellforge.model.CustomFragmentInfo custom){
     super(Component.literal("魔術欠片の詳細"));
     this.parent = parent;
     this.definition = definition;
-    this.level = level;
+    this.level = level;this.custom=custom;
   }
 
   @Override
@@ -30,7 +34,7 @@ final class FragmentDetailsScreen extends Screen {
     var text = new ArrayList<String>();
     text.add(FragmentPresentation.get(definition.id()).plainName());
     text.add("ID: " + definition.id() + " / 所持Lv." + level);
-    text.addAll(FragmentDetails.lines(definition, level, true));
+    text.addAll(definition.id().equals("CUSTOM_FRAGMENT")?(custom==null?net.monacraft.spellforge.model.CustomFragmentInfo.unavailable():custom.lines()):FragmentDetails.lines(definition, level, true));
     var wrapped = new ArrayList<String>();
     for (String line : text) {
       var current = new StringBuilder();

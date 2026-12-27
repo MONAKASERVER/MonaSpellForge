@@ -206,6 +206,13 @@ final class MacroFlowRuntime {
     }
     for (var n : spell.executionOrder())
       if (n.fragmentId().startsWith("SUMMON_")) keep.add(n.nodeId());
+    // Modifiers describe the whole saved circuit even when wired after the shape.
+    // Keep the caller's modifiers and this macro's modifiers; never borrow another macro's.
+    String shapeScope = scope(shape.nodeId());
+    for (var n : spell.executionOrder())
+      if (spell.resolvedDefinitions().get(n.nodeId()).category() == Category.MODIFIER
+          && (scope(n.nodeId()).isEmpty() || scope(n.nodeId()).equals(shapeScope)))
+        keep.add(n.nodeId());
     UUID selectedElement =
         spell.edges().stream()
             .filter(
@@ -216,6 +223,10 @@ final class MacroFlowRuntime {
     List<CircuitNode> selected =
         spell.executionOrder().stream()
             .filter(n -> keep.contains(n.nodeId()))
+            .filter(n ->
+                spell.resolvedDefinitions().get(n.nodeId()).category() != Category.MODIFIER
+                    || scope(n.nodeId()).isEmpty()
+                    || scope(n.nodeId()).equals(shapeScope))
             .filter(n ->
                 spell.resolvedDefinitions().get(n.nodeId()).category() != Category.ELEMENT
                     || n.nodeId().equals(selectedElement))
@@ -233,13 +244,24 @@ final class MacroFlowRuntime {
         spell.revision(),
         selected,
         definitions,
-        spell.manaCost(),
+        originalScopeMana(shape),
         Math.min(512, spell.runtimeCost()),
         spell.edges().stream()
             .filter(e ->
                 definitions.containsKey(e.sourceNodeId())
                     && definitions.containsKey(e.targetNodeId()))
             .toList());
+  }
+
+  private double originalScopeMana(CircuitNode shape) {
+    String group = scope(shape.nodeId());
+    if (group.isEmpty()) return spell.manaCost();
+    for (var n : spell.executionOrder())
+      if (group.equals(scope(n.nodeId())) && n.parameters().containsKey("macro_source_mana")) {
+        double cost = Double.parseDouble(n.parameters().get("macro_source_mana"));
+        if (Double.isFinite(cost) && cost >= 0) return cost;
+      }
+    return spell.manaCost();
   }
 
   private void stop(boolean success, String code) {

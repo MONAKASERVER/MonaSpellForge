@@ -18,6 +18,7 @@ class FragmentDetailsTest {
       assertFalse(text.contains("未知の魔術欠片"), d.id());
       assertTrue(text.contains("使い方:"), d.id());
       for (var p : d.ports()) assertTrue(text.contains(p.id() + " / "), d.id() + ":" + p.id());
+      if(d.id().equals("CUSTOM_FRAGMENT")){assertTrue(text.contains("個体情報"));continue;}
       for (int level = 1; level <= d.maxLevel(); level++)
         assertTrue(text.contains("Lv." + level + " / 消費MP "), d.id());
     }

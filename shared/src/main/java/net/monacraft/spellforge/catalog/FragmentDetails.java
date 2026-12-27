@@ -32,6 +32,7 @@ public final class FragmentDetails {
                   : port.multiplicity() == Multiplicity.MANY
                       ? "複数接続可"
                       : port.multiplicity() == Multiplicity.ONE ? "必須・1接続" : "任意・1接続"));
+    if(definition.id().equals("CUSTOM_FRAGMENT")){result.addAll(net.monacraft.spellforge.model.CustomFragmentInfo.unavailable());return List.copyOf(result);}
     result.add("レベル別のカタログ基礎値（最終ダメージ・回復量や実際の効果範囲を保証する数値ではない）");
     for (int n = allLevels ? 1 : level; n <= (allLevels ? definition.maxLevel() : level); n++) {
       var p = definition.levels().get(n);

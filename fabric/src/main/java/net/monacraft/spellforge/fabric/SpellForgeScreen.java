@@ -115,6 +115,9 @@ public final class SpellForgeScreen extends Screen {
     private int statusColor = STATUS_WARNING;
     private EditBox searchBox;
     private final Map<String,String> customNames=new HashMap<>();
+    private final Map<String,net.monacraft.spellforge.model.CustomFragmentInfo> customInfo=new HashMap<>();
+    private void acceptCustomInfo(com.google.gson.JsonObject root){if(root.has("customInfo"))for(var e:root.getAsJsonObject("customInfo").entrySet())customInfo.put(e.getKey(),MonaSpellForgeClient.gson().fromJson(e.getValue(),net.monacraft.spellforge.model.CustomFragmentInfo.class));}
+
     private String fragmentName(String id,UUID instance){return customNames.getOrDefault(instance.toString(),FragmentPresentation.get(id).plainName());}
     private PaletteKey paletteKey(OwnedFragment f){return new PaletteKey(f.fragmentId(),f.level(),f.fragmentId().equals("CUSTOM_FRAGMENT")?f.instanceId():null);}
     private EditBox nameBox;
@@ -386,8 +389,8 @@ public final class SpellForgeScreen extends Screen {
     private void acceptPalette(String payload) {
         try {
             JsonObject root = JsonParser.parseString(payload).getAsJsonObject();
-            if(root.has("appendNames")&&root.get("appendNames").getAsBoolean()){if(root.has("customNames"))for(var e:root.getAsJsonObject("customNames").entrySet())customNames.put(e.getKey(),e.getValue().getAsString());return;}
-            customNames.clear();if(root.has("customNames"))for(var e:root.getAsJsonObject("customNames").entrySet())customNames.put(e.getKey(),e.getValue().getAsString());
+            if(root.has("appendNames")&&root.get("appendNames").getAsBoolean()){acceptCustomInfo(root);if(root.has("customNames"))for(var e:root.getAsJsonObject("customNames").entrySet())customNames.put(e.getKey(),e.getValue().getAsString());return;}
+            customInfo.clear();acceptCustomInfo(root);customNames.clear();if(root.has("customNames"))for(var e:root.getAsJsonObject("customNames").entrySet())customNames.put(e.getKey(),e.getValue().getAsString());
             operatorMode = root.has("operatorMode") && root.get("operatorMode").getAsBoolean();
             EditorPalette data = MonaSpellForgeClient.fromJson(payload, EditorPalette.class);
             palette = data.fragments().stream()
@@ -874,6 +877,7 @@ public final class SpellForgeScreen extends Screen {
                 8, 31, 0xFFD7DFE8, false);
         LevelParameters parameters = definition.levels().get(node.level());
         String manaText = node.parameters().getOrDefault("operator_mana_cost", Integer.toString((int) Math.ceil(parameters.manaCost())));
+        if(node.fragmentId().equals("CUSTOM_FRAGMENT")){var info=customInfo.get(node.fragmentInstanceId().toString());manaText=info!=null&&info.valid()?Integer.toString((int)Math.ceil(info.mana())):"未取得";}
         textAt(graphics, Component.literal("Lv." + node.level() + "  MP " + manaText),
                 8, 48, TEXT_MUTED, false);
         if (invalid) textAt(graphics, Component.literal("!"), NODE_WIDTH - 12, 31, STATUS_ERROR, true);
@@ -951,7 +955,7 @@ public final class SpellForgeScreen extends Screen {
             return;
         }
         if (nodeHover != null) {
-            drawFragmentTooltip(graphics, mouseX, mouseY, nodeHover.fragmentId(), nodeHover.level(), issueFor(nodeHover.nodeId()));
+            drawFragmentTooltip(graphics, mouseX, mouseY, nodeHover.fragmentId(), nodeHover.level(), nodeHover.fragmentInstanceId(), issueFor(nodeHover.nodeId()));
         } else if (canvas.contains(mouseX, mouseY)) {
             CircuitEdge edgeHover = edgeAt(mouseX, mouseY, boxes);
             if (edgeHover != null) {
@@ -959,11 +963,12 @@ public final class SpellForgeScreen extends Screen {
                         List.of("右クリック: この配線を切断"), 0xFF6DB7F0);
             }
         } else if (paletteHover != null) {
-            drawFragmentTooltip(graphics, mouseX, mouseY, paletteHover.fragmentId(), paletteHover.level(), null);
+            drawFragmentTooltip(graphics, mouseX, mouseY, paletteHover.fragmentId(), paletteHover.level(), paletteHover.instanceId(), null);
         }
     }
 
-    private void drawFragmentTooltip(GuiGraphicsExtractor graphics, int mouseX, int mouseY, String id, int level, ValidationIssue issue) {
+    private void drawFragmentTooltip(GuiGraphicsExtractor graphics, int mouseX, int mouseY, String id, int level, UUID instance, ValidationIssue issue) {
+        if(id.equals("CUSTOM_FRAGMENT")){var info=customInfo.get(instance.toString());var lines=new ArrayList<String>(info==null?net.monacraft.spellforge.model.CustomFragmentInfo.unavailable():info.lines());if(issue!=null)lines.add(issue.message());drawTooltip(graphics,mouseX,mouseY,info==null?"創造欠片":info.name(),lines,categoryColor(definition(id).category()));return;}
         FragmentDefinition definition = definition(id);
         FragmentPresentation.Entry presentation = FragmentPresentation.get(id);
         LevelParameters parameters = definition.levels().get(level);
@@ -1090,7 +1095,7 @@ public final class SpellForgeScreen extends Screen {
             contextMenu = new ContextMenu(mouseX, mouseY, node == null ? null : node.nodeId());
             return true;
         }
-        if(topWindow==Panel.PALETTE&&button==1){OwnedFragment item=paletteAt(mouseX,mouseY);if(item!=null){minecraft.setScreen(new FragmentDetailsScreen(this,definition(item.fragmentId()),item.level()));return true;}}
+        if(topWindow==Panel.PALETTE&&button==1){OwnedFragment item=paletteAt(mouseX,mouseY);if(item!=null){minecraft.setScreen(new FragmentDetailsScreen(this,definition(item.fragmentId()),item.level(),customInfo.get(item.instanceId().toString())));return true;}}
         if (button != 0) return false;
 
         PortHit port = topWindow == Panel.CANVAS ? portAt(mouseX, mouseY, boxes) : null;
@@ -1336,7 +1341,7 @@ public final class SpellForgeScreen extends Screen {
                 windows.show(Panel.PALETTE); if (windows.window(Panel.PALETTE).collapsed) windows.collapse(Panel.PALETTE); rebuildWidgets();
                 if (searchBox != null) { searchBox.setFocused(true); setFocused(searchBox); VivecraftCompat.focusTextInput(); }
             }
-            case DETAILS -> {CircuitNode selected=node(menu.nodeId);if(selected!=null)minecraft.setScreen(new FragmentDetailsScreen(this,definition(selected.fragmentId()),selected.level()));}
+            case DETAILS -> {CircuitNode selected=node(menu.nodeId);if(selected!=null)minecraft.setScreen(new FragmentDetailsScreen(this,definition(selected.fragmentId()),selected.level(),customInfo.get(selected.fragmentInstanceId().toString())));}
             case SETTINGS -> {CircuitNode selected=node(menu.nodeId);if(selected!=null)minecraft.setScreen(new NodeParametersScreen(this,selected,parameters->{saveHistory();circuit=circuit.withContent(circuit.nodes().stream().map(n->n.nodeId().equals(selected.nodeId())?new CircuitNode(n.nodeId(),n.slotIndex(),n.fragmentInstanceId(),n.fragmentId(),n.level(),parameters,n.uiX(),n.uiY()):n).toList(),circuit.edges());refreshValidation();}));}
             case STOW -> stowNode(menu.nodeId);
             case DUPLICATE -> duplicateNode(menu.nodeId);

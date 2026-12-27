@@ -72,6 +72,10 @@ final class LoaderNetworkPreview {
                                 + MonaSpellForgeClient.connected()
                                 + " token="
                                 + !token().isBlank());
+                      if(Boolean.getBoolean("monaspellforge.previewSmokeClient")&&stage>=1){
+                        if(client.screen instanceof DisconnectedScreen){client.stop();return;}
+                        if(System.currentTimeMillis()-started>120000){client.stop();return;}return;
+                      }
                       if (stage == 1
                           && client.player != null
                           && MonaSpellForgeClient.connected()

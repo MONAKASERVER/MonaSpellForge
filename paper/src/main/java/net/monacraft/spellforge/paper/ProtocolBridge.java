@@ -333,7 +333,8 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
         }
         send(player, new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.EDITOR_DATA, UUID.randomUUID(), token,
                 circuit.circuitId(), circuit.revision(), operatorPayload(result.payload(), player.isOp(),Map.of())));
-        if(!names.isEmpty()){com.google.gson.JsonObject metadata=new com.google.gson.JsonObject();metadata.addProperty("appendNames",true);metadata.add("customNames",gson.toJsonTree(names));send(player,new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.EDITOR_DATA,UUID.randomUUID(),token,circuit.circuitId(),circuit.revision(),gson.toJson(metadata)));}
+        var infos=plugin instanceof MonaSpellForgePlugin mona?mona.customInfo(player,customIds):Map.<String,net.monacraft.spellforge.model.CustomFragmentInfo>of();
+        for(String metadata:CustomFragmentMetadata.batches(names,infos,gson))send(player,new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.EDITOR_DATA,UUID.randomUUID(),token,circuit.circuitId(),circuit.revision(),metadata));
     }
 
     private String operatorPayload(String payload, boolean operator,Map<String,String> names) {
@@ -358,6 +359,7 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
             if (!valid.valid()) continue;
             fragments.refreshAppearance(item);
             var instance = valid.instance();
+            if(instance.fragmentId().equals("CUSTOM_FRAGMENT")&&plugin instanceof MonaSpellForgePlugin mona)mona.refreshCustomItem(player,instance.instanceId(),item);
             owned.putIfAbsent(instance.instanceId(),
                     new OwnedFragment(instance.instanceId(), instance.fragmentId(), instance.level()));
         }

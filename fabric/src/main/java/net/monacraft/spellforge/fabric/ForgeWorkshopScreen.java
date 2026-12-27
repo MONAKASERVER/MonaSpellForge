@@ -358,7 +358,7 @@ final class ForgeWorkshopScreen extends Screen {
               ? text(e, "state")
               : tab == 0
                   ? "必要: " + text(e, "needs")
-                  : tab == 1 ? text(e, "error") : text(e, "description"),
+                  : tab == 1 ? text(e, "error") : tab==2&&!text(e,"saleReason").isEmpty()?text(e,"saleReason"):text(e,"description"),
           x + 12,
           dy + 17,
           w - 24,

@@ -57,10 +57,7 @@ final class WorkshopService implements AutoCloseable {
 
               public boolean sellable(UUID id, int revision) {
                 var t = custom.get(id, revision);
-                return t != null
-                    && t.policy().equals("AUTHOR_SALE")
-                    && !t.operatorOnly()
-                    && custom.originalMana(t) > 0;
+                return custom.saleReason(t).isBlank();
               }
 
               public void grant(UUID owner, UUID id, int revision, UUID token) {
@@ -190,7 +187,8 @@ final class WorkshopService implements AutoCloseable {
     JsonArray templates = new JsonArray();
     for (var t : custom.authored(owner, page)) {
       JsonObject x = metadata(t);
-      x.addProperty("sellable", t.policy().equals("AUTHOR_SALE") && !t.operatorOnly());
+      x.addProperty("sellable", custom.saleReason(t).isBlank());
+      x.addProperty("saleReason",custom.saleReason(t));
       templates.add(x);
     }
     data.add("templates", templates);

@@ -1,5 +1,7 @@
 # MonaSpellForge
 
+alpha.44はOP承認MPを持つ創造欠片の販売に対応します。OP専用欠片は販売不可、通常の負荷上限と転売禁止は維持します。創造欠片の固定表示「威力1・魔力9」を個体情報へ変更し、圧縮時の補助効果と魔力依存効果も保持します。Paper・Mod双方の更新とMain再起動が必要です。[仕様・移行・検証](docs/custom-fragment-approval-alpha44-ja.md)。
+
 Paper alpha.43は装備の個人共通実行負荷の既定値を200から512へ修正し、通常検証に通る204等の回路が単発でも発射できない問題を解消します。合算上限・全体上限2048は維持し、拒否時には必要量と残量を表示します。Modはalpha.42のままで対応し、Mainの更新・再起動が必要です。[原因と検証](docs/equipment-budget-alpha43-ja.md)。
 
 alpha.42は欠片工房を開く際に現在の接続先へ対応確認を行います。Hub等の古い判定が残り、更新済みMainでも「alpha.41以降への更新が必要」と表示される経路を修正します。Modだけの更新で、Paperはalpha.41のまま・Main再起動不要です。[修正内容と検証](docs/workshop-discovery-alpha42-ja.md)。

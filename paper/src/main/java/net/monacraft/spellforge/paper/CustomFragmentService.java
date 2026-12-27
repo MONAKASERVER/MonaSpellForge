@@ -31,7 +31,8 @@ final class CustomFragmentService implements AutoCloseable {
       int generation,
       boolean operatorOnly,
       List<Reference> dependencies,
-      Circuit body) {
+      Circuit body,
+      boolean approvedMana) {
     Template {
       dependencies = dependencies == null ? List.of() : List.copyOf(dependencies);
     }
@@ -41,6 +42,15 @@ final class CustomFragmentService implements AutoCloseable {
   private final DefaultFragmentService fragments;
   private final SpellDatabase database;
   private final CircuitCompiler costCompiler;
+  private final net.monacraft.spellforge.catalog.FragmentCatalog costCatalog;
+  private final Map<Reference, net.monacraft.spellforge.model.CustomFragmentInfo> infoCache =
+      new LinkedHashMap<>(64, .75f, true) {
+        @Override
+        protected boolean removeEldestEntry(
+            Map.Entry<Reference, net.monacraft.spellforge.model.CustomFragmentInfo> entry) {
+          return size() > 2048;
+        }
+      };
   private final Gson gson =
       new GsonBuilder()
           .registerTypeAdapter(
@@ -59,6 +69,7 @@ final class CustomFragmentService implements AutoCloseable {
       throws Exception {
     this.fragments = fragments;
     this.database = database;
+    costCatalog = catalog;
     costCompiler = new CircuitCompiler(catalog);
     connection =
         DriverManager.getConnection(
@@ -91,6 +102,11 @@ final class CustomFragmentService implements AutoCloseable {
   }
 
   Circuit expand(Circuit outer) {
+    var player = Bukkit.getPlayer(outer.ownerId());
+    return expand(outer, player != null && player.isOp());
+  }
+
+  Circuit expand(Circuit outer, boolean operator) {
     return CustomFragmentExpander.expand(
         outer,
         node -> {
@@ -102,18 +118,11 @@ final class CustomFragmentService implements AutoCloseable {
             try (ResultSet r = s.executeQuery()) {
               if (!r.next()) throw new IllegalArgumentException("CUSTOM_TOKEN: 使用権がありません");
               Template t = get(UUID.fromString(r.getString(1)), r.getInt(2));
-              if (t == null
-                  || !allowed(t, outer.ownerId())
-                  || t.operatorOnly()
-                      && (Bukkit.getPlayer(outer.ownerId()) == null
-                          || !Bukkit.getPlayer(outer.ownerId()).isOp()))
+              if (t == null || !allowed(t, outer.ownerId()) || t.operatorOnly() && !operator)
                 throw new IllegalArgumentException("CUSTOM_LICENSE: 使用許可がありません");
               Circuit body = CompressionRules.clean(t.body());
               CompressionRules.requireBody(body);
-              boolean operator =
-                  Bukkit.getPlayer(outer.ownerId()) != null
-                      && Bukkit.getPlayer(outer.ownerId()).isOp();
-              var compiled = costCompiler.compile(body, operator);
+              var compiled = costCompiler.compile(body, operator || t.approvedMana());
               if (!compiled.valid()) throw new IllegalArgumentException("内部回路が無効です");
               double cost = CompressionRules.discounted(compiled.spell().manaCost());
               var nodes = new ArrayList<CircuitNode>();
@@ -122,6 +131,7 @@ final class CustomFragmentService implements AutoCloseable {
                 var params = new HashMap<>(n.parameters());
                 if (!marked && costCompilerCatalogCategory(n) != Category.TRIGGER) {
                   params.put("macro_fixed_mana", Double.toString(cost));
+                  params.put("macro_source_mana", Double.toString(compiled.spell().manaCost()));
                   marked = true;
                 }
                 nodes.add(
@@ -224,7 +234,8 @@ final class CustomFragmentService implements AutoCloseable {
             generation(body),
             operatorOnly(body),
             dependencies(body),
-            expand(body));
+            expand(body),
+            player.isOp());
     try {
       put(template);
       issue(player, template);
@@ -293,7 +304,8 @@ final class CustomFragmentService implements AutoCloseable {
                   generation,
                   operatorOnly(body),
                   dependencies(body),
-                  frozen);
+                  frozen,
+                  p.isOp());
           put(t);
           p.sendMessage("カスタム欠片を登録しました: " + t.id() + " rev.1");
           issue(p, t);
@@ -363,7 +375,8 @@ final class CustomFragmentService implements AutoCloseable {
                   generation(edited),
                   operatorOnly(edited),
                   dependencies(edited),
-                  expand(edited));
+                  expand(edited),
+                  p.isOp());
           UUID replaced = null;
           if (!old.copyable()) {
             var held = fragments.validateItem(p.getInventory().getItemInMainHand(), p);
@@ -461,7 +474,8 @@ final class CustomFragmentService implements AutoCloseable {
                   generation(body),
                   operatorOnly(body),
                   dependencies(body),
-                  expand(body)));
+                  expand(body),
+                  p.isOp()));
           p.sendMessage("新しい改版を登録しました: rev." + revision + "（既存配布品は変更されません）");
         }
         default -> throw new IllegalArgumentException("未対応の操作です");
@@ -502,8 +516,7 @@ final class CustomFragmentService implements AutoCloseable {
 
   private boolean operatorOnly(Circuit body) {
     for (CircuitNode node : body.nodes()) {
-      if (node.parameters().containsKey("operator_mana_cost")
-          || Boolean.parseBoolean(node.parameters().get("requires_operator"))) return true;
+      if (Boolean.parseBoolean(node.parameters().get("requires_operator"))) return true;
       if (net.monacraft.spellforge.catalog.ExpansionCatalog.operatorOnly(node.fragmentId()))
         return true;
       if (node.fragmentId().equals("CUSTOM_FRAGMENT")) {
@@ -520,7 +533,7 @@ final class CustomFragmentService implements AutoCloseable {
   }
 
   private Category costCompilerCatalogCategory(CircuitNode n) {
-    return fragments.getDefinition(n.fragmentId()).category();
+    return costCatalog.get(n.fragmentId()).category();
   }
 
   Map<String, String> names(UUID owner, Set<UUID> instances) {
@@ -584,6 +597,7 @@ final class CustomFragmentService implements AutoCloseable {
                 "世代 " + t.generation() + " / " + t.body().nodes().size() + "ノード"),
             net.kyori.adventure.text.Component.text(t.visible() ? "内部公開" : "内部非公開")));
     item.setItemMeta(meta);
+    refreshItem(p, instance, item);
     p.getInventory().addItem(item);
   }
 
@@ -633,7 +647,8 @@ final class CustomFragmentService implements AutoCloseable {
               1,
               (operatorOnly(source) || !costCompiler.compile(source).valid()),
               List.of(),
-              CompressionRules.clean(source));
+              CompressionRules.clean(source),
+              player.isOp());
       try {
         put(t);
       } catch (SQLException e) {
@@ -684,8 +699,145 @@ final class CustomFragmentService implements AutoCloseable {
   }
 
   double originalMana(Template t) {
-    var r = costCompiler.compile(t.body(), t.operatorOnly());
+    var r = costCompiler.compile(t.body(), t.operatorOnly() || t.approvedMana());
     return r.valid() ? r.spell().manaCost() : 0;
+  }
+
+  String saleReason(Template t) {
+    if (t == null) return "欠片が見つかりません";
+    if (t.operatorOnly() || operatorOnly(t.body())) return "OP専用欠片または通常の実行負荷上限を超える回路を含むため出品できません";
+    if (!t.policy().equals("AUTHOR_SALE")) return "販売用に圧縮した自作欠片を選んでください";
+    if (!costCompiler.compile(t.body()).valid() || !info(t).valid())
+      return "内部回路の構成または通常の負荷上限を確認してください";
+    return "";
+  }
+
+  net.monacraft.spellforge.model.CustomFragmentInfo info(Template t) {
+    return infoCache.computeIfAbsent(
+        new Reference(t.id(), t.revision()),
+        ref ->
+            net.monacraft.spellforge.model.CustomFragmentInfo.from(
+                t.name(),
+                t.description(),
+                t.revision(),
+                t.body(),
+                costCompiler.compile(t.body(), t.operatorOnly() || t.approvedMana()),
+                t.approvedMana()));
+  }
+
+  Map<String, net.monacraft.spellforge.model.CustomFragmentInfo> infos(
+      UUID owner, Set<UUID> instances) {
+    var result = new LinkedHashMap<String, net.monacraft.spellforge.model.CustomFragmentInfo>();
+    for (var id : instances) {
+      var t = templateFor(id, owner);
+      if (t != null && allowed(t, owner)) result.put(id.toString(), info(t));
+    }
+    return result;
+  }
+
+  void refreshItem(Player player, UUID instance, ItemStack item) {
+    var t = templateFor(instance, player.getUniqueId());
+    if (t == null) return;
+    var meta = item.getItemMeta();
+    var lines = new ArrayList<net.kyori.adventure.text.Component>();
+    lines.add(net.kyori.adventure.text.Component.text("作者 " + t.author() + " / " + t.policy()));
+    for (String line : info(t).lines())
+      if (!line.isBlank()) lines.add(net.kyori.adventure.text.Component.text(line));
+    meta.displayName(net.kyori.adventure.text.Component.text(t.name() + " v" + t.revision()));
+    meta.lore(lines);
+    item.setItemMeta(meta);
+  }
+
+  int migrateManaApprovals(java.util.function.Predicate<UUID> operatorAuthor) throws SQLException {
+    try (var q = connection.createStatement()) {
+      q.execute(
+          "CREATE TABLE IF NOT EXISTS custom_migrations(id TEXT PRIMARY KEY,applied_at INTEGER)");
+      try (var r =
+          q.executeQuery("SELECT 1 FROM custom_migrations WHERE id='approved-mana-alpha44'")) {
+        if (r.next()) return 0;
+      }
+    }
+    var updates = new ArrayList<Template>();
+    try (var q = connection.createStatement();
+        var r = q.executeQuery("SELECT json FROM templates")) {
+      while (r.next()) {
+        var t = gson.fromJson(r.getString(1), Template.class);
+        if (!t.operatorOnly()
+            || operatorOnly(t.body())
+            || !operatorAuthor.test(t.author())
+            || t.body().nodes().stream()
+                .noneMatch(n -> n.parameters().containsKey("operator_mana_cost"))
+            || !costCompiler.compile(t.body()).valid()) continue;
+        boolean compression;
+        try (var token =
+            connection.prepareStatement(
+                "SELECT 1 FROM tokens WHERE template=? AND instance=template AND owner=?")) {
+          token.setString(1, t.id().toString());
+          token.setString(2, t.author().toString());
+          try (var row = token.executeQuery()) {
+            compression = row.next();
+          }
+        }
+        updates.add(
+            new Template(
+                t.id(),
+                t.revision(),
+                t.author(),
+                t.name(),
+                t.description(),
+                t.icon(),
+                compression && t.policy().equals("PRIVATE") ? "AUTHOR_SALE" : t.policy(),
+                t.visible(),
+                t.editable(),
+                t.copyable(),
+                t.generation(),
+                false,
+                t.dependencies(),
+                t.body(),
+                true));
+      }
+    }
+    if (!updates.isEmpty()) {
+      String backup = "custom-fragments-before-alpha44-" + System.currentTimeMillis() + ".sqlite";
+      try (var q = connection.createStatement()) {
+        q.execute(
+            "VACUUM INTO '"
+                + databaseDirectory().resolve(backup).toString().replace("'", "''")
+                + "'");
+      }
+    }
+    connection.setAutoCommit(false);
+    try {
+      for (var t : updates)
+        try (var q =
+            connection.prepareStatement("UPDATE templates SET json=? WHERE id=? AND revision=?")) {
+          q.setString(1, gson.toJson(t));
+          q.setString(2, t.id().toString());
+          q.setInt(3, t.revision());
+          q.executeUpdate();
+        }
+      try (var q =
+          connection.prepareStatement(
+              "INSERT INTO custom_migrations VALUES('approved-mana-alpha44',?)")) {
+        q.setLong(1, System.currentTimeMillis());
+        q.executeUpdate();
+      }
+      connection.commit();
+      infoCache.clear();
+    } catch (SQLException | RuntimeException failure) {
+      connection.rollback();
+      throw failure;
+    } finally {
+      connection.setAutoCommit(true);
+    }
+    return updates.size();
+  }
+
+  private java.nio.file.Path databaseDirectory() throws SQLException {
+    return java.nio.file.Path.of(
+            connection.getMetaData().getURL().substring("jdbc:sqlite:".length()))
+        .toAbsolutePath()
+        .getParent();
   }
 
   @Override

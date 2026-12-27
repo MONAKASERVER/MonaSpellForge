@@ -43,6 +43,7 @@ public final class MonaSpellForgePlugin extends JavaPlugin {
             IntegrityService integrity = new IntegrityService(getConfig().getString("security.hmac-secret"));
             DefaultFragmentService fragments = new DefaultFragmentService(this,catalog,integrity,database);
             customFragments = new CustomFragmentService(this,fragments,database,catalog);
+            getLogger().info("Approved OP-mana template migration: "+customFragments.migrateManaApprovals(id->Bukkit.getOfflinePlayer(id).isOp())+" templates");
             CircuitCompiler compiler = new CircuitCompiler(catalog,customFragments::expand);
             DefaultCircuitService circuits = new DefaultCircuitService(database,compiler);
             CircuitEmbeddingService embedding = new CircuitEmbeddingService(circuits,fragments,database);
@@ -125,6 +126,8 @@ public final class MonaSpellForgePlugin extends JavaPlugin {
     }
     @Override public void onDisable(){if(workshop!=null)try{workshop.close();}catch(Exception e){getLogger().warning(e.toString());}if(bedrockUi!=null)bedrockUi.close();if(equipmentRuntime!=null)equipmentRuntime.close();if(magicEquipment!=null)magicEquipment.close();if(customFragments!=null)try{customFragments.close();}catch(Exception e){getLogger().warning(e.toString());}if(equipment!=null)equipment.close();if(webEditor!=null)webEditor.close();if(arcRuntime!=null)arcRuntime.close();if(spells!=null)spells.shutdown();if(hud!=null)hud.close();if(mana!=null)mana.close();if(database!=null)try{database.close();}catch(Exception e){getLogger().warning("DB close failed: "+e.getMessage());}}
     java.util.Map<String,String> customNames(org.bukkit.entity.Player p,java.util.Set<java.util.UUID> instances){return customFragments.names(p.getUniqueId(),instances);}
+    java.util.Map<String,net.monacraft.spellforge.model.CustomFragmentInfo> customInfo(org.bukkit.entity.Player p,java.util.Set<java.util.UUID> instances){return customFragments.infos(p.getUniqueId(),instances);}
+    void refreshCustomItem(org.bukkit.entity.Player p,java.util.UUID instance,org.bukkit.inventory.ItemStack item){customFragments.refreshItem(p,instance,item);}
     private void saveResourceIfMissing(String name){if(!new File(getDataFolder(),name).exists())saveResource(name,false);}
     private FragmentCatalog configuredCatalog() {
         FragmentCatalog base = FragmentCatalog.defaults();
