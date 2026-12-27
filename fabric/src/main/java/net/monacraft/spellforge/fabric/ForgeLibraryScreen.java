@@ -65,6 +65,7 @@ final class ForgeLibraryScreen extends Screen {
         }
         button("<", layout().pagination(0), () -> { page--; rebuildWidgets(); }).active = page > 0;
         button(">", layout().pagination(1), () -> { page++; rebuildWidgets(); }).active = page + 1 < pages;
+        button("全文",layout().statusDetails(),()->minecraft.setScreen(new TextReportScreen(this,"操作結果・エラー全文",status)));
         button("新しい魔術", layout().footer(0), () -> MonaSpellForgeClient.requestCreate(this, token));
         button("R操作案内",layout().footer(1),()->{status="最大32件を有効化 / Rで選択 / R＋1〜4でページ切替 / 右クリックで発動";rebuildWidgets();});
         button("更新", layout().footer(2), () -> send(SpellForgeProtocol.Type.CIRCUIT_LIBRARY_REQ, null));
@@ -115,10 +116,10 @@ final class ForgeLibraryScreen extends Screen {
         }
         if (filtered().isEmpty()) text(g, "該当する魔術がありません", x + 22, y + 94, listWidth() - 20, ForgeTheme.MUTED);
         text(g, filtered().size() + " 件 / " + (page + 1) + " ページ", x + 76, layout().paginationY() + 6, listWidth() - 76, ForgeTheme.MUTED);
-        text(g, status, x + 12, y + h - 22, w - 24, ForgeTheme.MUTED);
+        text(g, status, x + 12, y + h - 22, w - 86, ForgeTheme.MUTED);
         super.extractRenderState(g, mx, my, delta);
     }
-    private void text(GuiGraphicsExtractor g, String text, int x, int y, int w, int color) { g.text(font, Component.literal(ForgeTheme.fit(font, text, w)), x, y, color, false); }
+    private void text(GuiGraphicsExtractor g, String text, int x, int y, int w, int color) { g.text(font, Component.literal(ForgeTheme.fit(font, text.replaceAll("\\R"," "), w)), x, y, color, false); }
     void requestRefresh() { send(SpellForgeProtocol.Type.CIRCUIT_LIBRARY_REQ, null); }
     @Override public boolean keyPressed(net.minecraft.client.input.KeyEvent event) { return MovementWhileEditing.consumes(event) || super.keyPressed(event); }
     @Override public void onClose() { minecraft.setScreen(parent); }

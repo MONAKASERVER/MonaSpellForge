@@ -123,7 +123,7 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
                 if(hello.contains("magic-equipment=1"))magicClients.add(player.getUniqueId());else magicClients.remove(player.getUniqueId());
                 String helloToken = sessions.open(player.getUniqueId());
                 send(player, new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.HELLO_ACK, frame.requestId(),
-                        helloToken, null, 0, workshop==null?"1":"1;workshop=1"));
+                        helloToken, null, 0, workshop==null?"1;custom-view=1":"1;workshop=1;custom-view=1"));
                 return;
             }
 
@@ -133,6 +133,14 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
                 return;
             }
 
+            if(frame.type()==SpellForgeProtocol.Type.CUSTOM_CIRCUIT_REQ){
+                try{
+                    UUID instance=UUID.fromString(frame.payload());
+                    var view=((MonaSpellForgePlugin)plugin).customCircuitView(player,instance);
+                    send(player,new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.CUSTOM_CIRCUIT_DATA,frame.requestId(),token,null,view.revision(),gson.toJson(view)));
+                }catch(RuntimeException failure){error(player,frame,java.util.Objects.toString(failure.getMessage(),"内部回路を表示できません"));}
+                return;
+            }
             if(frame.type()==SpellForgeProtocol.Type.WORKSHOP_REQ||frame.type()==SpellForgeProtocol.Type.WORKSHOP_ACTION){
                 if(workshop==null){error(player,frame,"WORKSHOP_UNAVAILABLE");return;}
                 var request=frame.payload().isBlank()?new com.google.gson.JsonObject():com.google.gson.JsonParser.parseString(frame.payload()).getAsJsonObject();
@@ -230,9 +238,11 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
                     return;
                 }
                 var result = embedding.stow(player, circuit, frame.baseRevision(), nodeId);
+                var savePayload=gson.toJsonTree(result).getAsJsonObject();
+                if(result.saved())savePayload.addProperty("draft",!(circuits instanceof DefaultCircuitService service?service.validate(result.circuit(),player.isOp()):circuits.validate(result.circuit())).valid());
                 send(player, new SpellForgeProtocol.Frame(result.conflict()
                         ? SpellForgeProtocol.Type.CONFLICT : SpellForgeProtocol.Type.SAVE_RESULT,
-                        frame.requestId(), token, circuit.circuitId(), result.circuit().revision(), gson.toJson(result)));
+                        frame.requestId(), token, circuit.circuitId(), result.circuit().revision(), gson.toJson(savePayload)));
                 if (result.saved()) sendEditorData(player, token, result.circuit());
                 return;
             }
@@ -252,9 +262,11 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
                 }
 
                 var result = embedding.save(player, circuit, frame.baseRevision());
+                var savePayload=gson.toJsonTree(result).getAsJsonObject();
+                if(result.saved())savePayload.addProperty("draft",!(circuits instanceof DefaultCircuitService service?service.validate(result.circuit(),player.isOp()):circuits.validate(result.circuit())).valid());
                 send(player, new SpellForgeProtocol.Frame(result.conflict()
                         ? SpellForgeProtocol.Type.CONFLICT : SpellForgeProtocol.Type.SAVE_RESULT,
-                        frame.requestId(), token, circuit.circuitId(), result.circuit().revision(), gson.toJson(result)));
+                        frame.requestId(), token, circuit.circuitId(), result.circuit().revision(), gson.toJson(savePayload)));
                 if (result.saved()) sendEditorData(player, token, result.circuit());
             }
         } catch (Exception error) {

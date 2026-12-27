@@ -523,6 +523,17 @@ final class CustomFragmentService implements AutoCloseable {
     }
   }
 
+  net.monacraft.spellforge.model.CustomCircuitView circuitView(Player player,UUID instance){
+    Template t=templateFor(instance,player.getUniqueId());
+    if(t==null&&player.isOp())try(var q=connection.prepareStatement("SELECT template,revision FROM tokens WHERE instance=?")){
+      q.setString(1,instance.toString());try(var r=q.executeQuery()){if(r.next())t=get(UUID.fromString(r.getString(1)),r.getInt(2));}
+    }catch(SQLException failure){throw new IllegalStateException(failure);}
+    if(t==null)throw new IllegalArgumentException("この創造欠片の所持・使用権を確認できません");
+    if(!(player.isOp()||t.author().equals(player.getUniqueId())||(t.visible()||t.editable())&&allowed(t,player.getUniqueId())))
+      throw new IllegalArgumentException("作成者が内部回路を非公開にしています。閲覧権限がありません");
+    return new net.monacraft.spellforge.model.CustomCircuitView(instance,t.name(),t.revision(),t.body());
+  }
+
   private boolean operatorOnly(Circuit body) {
     for (CircuitNode node : body.nodes()) {
       if (Boolean.parseBoolean(node.parameters().get("requires_operator"))) return true;

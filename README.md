@@ -1,5 +1,7 @@
 # MonaSpellForge
 
+alpha.50はホバー説明を小型化し、創造欠片の保存された内部回路を閲覧専用のノード図で表示します。エラー・状態の全文画面とコピーも追加します。内部回路の取得にはPaper・Mod双方の更新とMain再起動が必要です。[操作・権限・検証](docs/readable-editor-alpha50-ja.md)。
+
 Paper alpha.49は統合版に装備なしの魔術操作を追加します。空手で素早く2回しゃがむと8件×4ページの選択画面、選択後は空手のタップ・攻撃操作で発動できます。`/msf select`・`/msf cast` とタップ発動ON/OFFにも対応します。Main再起動が必要で、Java Mod alpha.48はそのまま利用できます。[操作・設定・検証範囲](docs/bedrock-hand-controls-alpha49-ja.md)。
 
 alpha.48は魔術装備全体を廃止し、装備なしの通常魔術（R選択・右クリック発動）と使い切り魔石へ統一します。旧装備・保存回路・魔石は削除せず、`/msf equipmentrecover` で記録確認、`/msf equipmentrecover mana` で蓄積MPを回収できます。Paper・Mod双方の更新とMain再起動が必要です。[廃止範囲・操作・移行](docs/equipment-retirement-alpha48-ja.md)。

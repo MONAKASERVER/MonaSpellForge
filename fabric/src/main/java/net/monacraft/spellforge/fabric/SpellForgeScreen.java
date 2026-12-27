@@ -110,6 +110,7 @@ public final class SpellForgeScreen extends Screen {
     private boolean desktopDirty;
     private String savedSnapshot;
     private CompilationResult validation;
+    private List<ValidationIssue> serverIssues=List.of();
     private List<OwnedFragment> palette = List.of();
     private Component status = Component.literal("所持欠片を読み込んでいます…");
     private int statusColor = STATUS_WARNING;
@@ -180,9 +181,9 @@ public final class SpellForgeScreen extends Screen {
             nameBox = new EditBox(font, controls.x + 43, controls.y + 5, Math.max(70, controls.width - 51), vr ? 24 : 20, Component.literal("魔術名"));
             nameBox.setHint(Component.literal("魔術名を入力")); nameBox.setMaxLength(64); nameBox.setValue(circuit.name());
             nameBox.setResponder(this::updateCircuitName); windowWidget(Panel.CONTROLS, nameBox);
-            String[] labels = {"元に戻す", "やり直す", "検証", "保存", ".arc出力", ".arc読込", "中央へ", "一覧へ"};
+            String[] labels = {"元に戻す", "やり直す", "検証", "保存", ".arc出力", ".arc読込", "中央へ", "一覧へ", "エラー全文"};
             Runnable[] actions = {this::undo, this::redo, () -> send(SpellForgeProtocol.Type.VALIDATE_REQ), () -> send(SpellForgeProtocol.Type.SAVE_REQ),
-                    this::exportArc, this::importArc, this::fitCanvas, this::returnToLibrary};
+                    this::exportArc, this::importArc, this::fitCanvas, this::returnToLibrary, this::openReport};
             int columns = vr ? 3 : Math.max(3, Math.min(6, (controls.width - 12) / 70));
             int buttonWidth = (controls.width - 12 - (columns - 1) * 4) / columns;
             int step = vr ? 30 : 24;
@@ -203,6 +204,7 @@ public final class SpellForgeScreen extends Screen {
             windowButton(Panel.INSPECTOR, "収納", area.x + 12 + bw, by, bw, () -> stowNode(selectedNodeId));
             windowButton(Panel.INSPECTOR, "演算核を編集", area.x + 6, by + (vr ? 32 : 26), area.width - 12, () -> openCoreInMod(selectedNodeId));
         }
+        if(expanded(Panel.STATUS)){Rect a=panelContent(Panel.STATUS);windowButton(Panel.STATUS,"全文",a.x+a.width-57,a.y+40,50,this::openReport);}
         if (!initialViewFitted) { fitCanvas(); initialViewFitted = true; }
     }
     private void fitCanvas() {
@@ -331,7 +333,7 @@ public final class SpellForgeScreen extends Screen {
                 savedSnapshot = MonaSpellForgeClient.json(circuit);
                 refreshValidation();
                 boolean enterAfterSave=saveBeforePlay.saved(frame.requestId());
-                boolean draft = validation != null && !validation.valid();
+                boolean draft = JsonParser.parseString(frame.payload()).getAsJsonObject().has("draft")?JsonParser.parseString(frame.payload()).getAsJsonObject().get("draft").getAsBoolean():validation!=null&&!validation.valid()&&validation.issues().stream().noneMatch(i->i.code().equals("CUSTOM_SERVER_VALIDATION"));
                 status = Component.literal((draft ? "下書きを保存しました" : "保存しました")
                         + "（Revision " + frame.baseRevision() + "）");
                 statusColor = draft ? STATUS_WARNING : CONNECTED;
@@ -614,6 +616,7 @@ public final class SpellForgeScreen extends Screen {
     private void acceptValidation(String payload) {
         try {
             JsonArray issues = JsonParser.parseString(payload).getAsJsonArray();
+            serverIssues=java.util.Arrays.asList(MonaSpellForgeClient.gson().fromJson(issues,ValidationIssue[].class));
             if (issues.isEmpty()) {
                 status = Component.literal("サーバー検証: 編集内容は有効です。発動前に保存してください");
                 statusColor = CONNECTED;
@@ -697,7 +700,7 @@ public final class SpellForgeScreen extends Screen {
         int cellWidth = (area.width - 12) / 2;
         for (int i = 0; i < values.length; i++) textAt(graphics, Component.literal(fit(values[i], cellWidth - 4)),
                 area.x + 6 + (i % 2) * cellWidth, area.y + 7 + (i / 2) * 17, ForgeTheme.TEXT, false);
-        textAt(graphics, Component.literal(fit(status.getString(), area.width - 12)), area.x + 6, area.y + 45, statusColor, false);
+        textAt(graphics, Component.literal(fit(status.getString(), area.width - 76)), area.x + 6, area.y + 45, statusColor, false);
         textAt(graphics, Component.literal(fit("ノード " + circuit.nodes().size() + " / 配線 " + circuit.edges().size() + " / " + Math.round(zoom * 100) + "%", area.width - 12)), area.x + 6, area.y + 62, ForgeTheme.MUTED, false);
     }
     private void drawInspector(GuiGraphicsExtractor graphics, Rect area) {
@@ -967,7 +970,7 @@ public final class SpellForgeScreen extends Screen {
     }
 
     private void drawFragmentTooltip(GuiGraphicsExtractor graphics, int mouseX, int mouseY, String id, int level, UUID instance, ValidationIssue issue) {
-        if(id.equals("CUSTOM_FRAGMENT")){var info=customInfo.get(instance.toString());var lines=new ArrayList<String>(info==null?net.monacraft.spellforge.model.CustomFragmentInfo.unavailable():info.lines());if(issue!=null)lines.add(issue.message());drawTooltip(graphics,mouseX,mouseY,info==null?"創造欠片":info.name(),lines,categoryColor(definition(id).category()));return;}
+        if(id.equals("CUSTOM_FRAGMENT")){var info=customInfo.get(instance.toString());var lines=new ArrayList<String>(info==null?List.of("個体情報を取得中","右クリックで詳細・内部回路を表示"):List.of("v"+info.revision()+" / 内部 "+info.nodes()+"ノード","MP "+decimal(info.mana())+" / 負荷 "+info.runtimeCost(),"右クリックで詳細・内部回路を表示"));if(issue!=null)lines.add(issue.message());drawTooltip(graphics,mouseX,mouseY,info==null?"創造欠片":info.name(),lines,categoryColor(definition(id).category()));return;}
         FragmentDefinition definition = definition(id);
         FragmentPresentation.Entry presentation = FragmentPresentation.get(id);
         LevelParameters parameters = definition.levels().get(level);
@@ -981,10 +984,10 @@ public final class SpellForgeScreen extends Screen {
     }
 
     private void drawTooltip(GuiGraphicsExtractor graphics, int mouseX, int mouseY, String title, List<String> lines, int accent) {
-        int tooltipWidth = Math.min(320,width-12);
+        int tooltipWidth = ReadableText.hoverWidth(width);
         List<String> wrapped=new ArrayList<>();
         for(String line:lines){var row=new StringBuilder();for(int cp:line.codePoints().toArray()){String next=row.toString()+new String(Character.toChars(cp));if(font.width(next)>tooltipWidth-24&&!row.isEmpty()){wrapped.add(row.toString());row.setLength(0);}row.appendCodePoint(cp);}wrapped.add(row.toString());}
-        int maxRows=Math.max(1,(height-42)/13);
+        int maxRows=ReadableText.hoverRows(height);
         if(wrapped.size()>maxRows){wrapped=new ArrayList<>(wrapped.subList(0,maxRows));wrapped.set(maxRows-1,"右クリックの詳細表示で全文を確認");}
         int tooltipHeight=25+wrapped.size()*13;
         int x=Math.max(6,Math.min(width-tooltipWidth-6,mouseX+12));int y=Math.max(6,Math.min(height-tooltipHeight-6,mouseY+10));
@@ -998,7 +1001,7 @@ public final class SpellForgeScreen extends Screen {
         List<String> labels = menu.nodeId == null ? List.of("ノードを追加")
                 : contextNode != null && contextNode.fragmentId().equals("ARCSYS_CORE")
                 ? List.of("欠片の詳しい説明", "Mod内でコード編集", "VS Codeで編集", "ArcSys制御パネル", "ノードを複製", "ノードをしまう", "ノードを追加")
-                : List.of("欠片の詳しい説明", "欠片の設定", "ノードを複製", "ノードをしまう", "ノードを追加");
+                : List.of("欠片の詳しい説明", contextNode != null && contextNode.fragmentId().equals("CUSTOM_FRAGMENT")?"内部回路を表示":"欠片の設定", "ノードを複製", "ノードをしまう", "ノードを追加");
         int menuWidth = 156;
         int menuHeight = labels.size() * 22 + 6;
         int x = Math.min(menu.x, width - menuWidth - 4);
@@ -1094,7 +1097,7 @@ public final class SpellForgeScreen extends Screen {
             contextMenu = new ContextMenu(mouseX, mouseY, node == null ? null : node.nodeId());
             return true;
         }
-        if(topWindow==Panel.PALETTE&&button==1){OwnedFragment item=paletteAt(mouseX,mouseY);if(item!=null){minecraft.setScreen(new FragmentDetailsScreen(this,definition(item.fragmentId()),item.level(),customInfo.get(item.instanceId().toString())));return true;}}
+        if(topWindow==Panel.PALETTE&&button==1){OwnedFragment item=paletteAt(mouseX,mouseY);if(item!=null){minecraft.setScreen(new FragmentDetailsScreen(this,definition(item.fragmentId()),item.level(),customInfo.get(item.instanceId().toString()),item.fragmentId().equals("CUSTOM_FRAGMENT")?()->openCustom(item.instanceId()):null));return true;}}
         if (button != 0) return false;
 
         PortHit port = topWindow == Panel.CANVAS ? portAt(mouseX, mouseY, boxes) : null;
@@ -1340,8 +1343,8 @@ public final class SpellForgeScreen extends Screen {
                 windows.show(Panel.PALETTE); if (windows.window(Panel.PALETTE).collapsed) windows.collapse(Panel.PALETTE); rebuildWidgets();
                 if (searchBox != null) { searchBox.setFocused(true); setFocused(searchBox); VivecraftCompat.focusTextInput(); }
             }
-            case DETAILS -> {CircuitNode selected=node(menu.nodeId);if(selected!=null)minecraft.setScreen(new FragmentDetailsScreen(this,definition(selected.fragmentId()),selected.level(),customInfo.get(selected.fragmentInstanceId().toString())));}
-            case SETTINGS -> {CircuitNode selected=node(menu.nodeId);if(selected!=null)minecraft.setScreen(new NodeParametersScreen(this,selected,parameters->{saveHistory();circuit=circuit.withContent(circuit.nodes().stream().map(n->n.nodeId().equals(selected.nodeId())?new CircuitNode(n.nodeId(),n.slotIndex(),n.fragmentInstanceId(),n.fragmentId(),n.level(),parameters,n.uiX(),n.uiY()):n).toList(),circuit.edges());refreshValidation();}));}
+            case DETAILS -> {CircuitNode selected=node(menu.nodeId);if(selected!=null)minecraft.setScreen(new FragmentDetailsScreen(this,definition(selected.fragmentId()),selected.level(),customInfo.get(selected.fragmentInstanceId().toString()),selected.fragmentId().equals("CUSTOM_FRAGMENT")?()->openCustom(selected.fragmentInstanceId()):null));}
+            case SETTINGS -> {CircuitNode selected=node(menu.nodeId);if(selected!=null&&selected.fragmentId().equals("CUSTOM_FRAGMENT")){openCustom(selected.fragmentInstanceId());break;}if(selected!=null)minecraft.setScreen(new NodeParametersScreen(this,selected,parameters->{saveHistory();circuit=circuit.withContent(circuit.nodes().stream().map(n->n.nodeId().equals(selected.nodeId())?new CircuitNode(n.nodeId(),n.slotIndex(),n.fragmentInstanceId(),n.fragmentId(),n.level(),parameters,n.uiX(),n.uiY()):n).toList(),circuit.edges());refreshValidation();}));}
             case STOW -> stowNode(menu.nodeId);
             case DUPLICATE -> duplicateNode(menu.nodeId);
             case CONFIGURE_CORE -> openCoreConfiguration(menu.nodeId);
@@ -1463,11 +1466,14 @@ public final class SpellForgeScreen extends Screen {
     }
 
     private void refreshValidation() {
+        serverIssues=List.of();
         validation = COMPILER.compile(circuit, operatorMode);
         if (validation.valid()) {
             status = Component.literal("有効な回路 ・ 消費魔力 " + (int) validation.spell().manaCost()
                     + " ・ 実行負荷 " + validation.spell().runtimeCost());
             statusColor = CONNECTED;
+        } else if(validation.issues().stream().allMatch(i->i.code().equals("CUSTOM_SERVER_VALIDATION"))){
+            status=Component.literal("創造欠片の内部回路は右クリック → 内部回路を表示。実行可否はサーバー側で確認します");statusColor=ForgeTheme.ACCENT;
         } else if (!validation.issues().isEmpty()) {
             ValidationIssue issue = validation.issues().get(0);
             status = Component.literal(issue.message() + " — " + issue.suggestion());
@@ -1731,6 +1737,14 @@ public final class SpellForgeScreen extends Screen {
             case "MISSING_FRAGMENT" -> "必要な欠片がインベントリにありません";
             default -> code;
         };
+    }
+
+    private void openCustom(UUID instance){minecraft.setScreen(new CustomCircuitScreen(minecraft.screen,token,instance));}
+    private void openReport(){
+        var text=new StringBuilder(status.getString());var seen=new java.util.LinkedHashSet<String>();
+        var all=new ArrayList<ValidationIssue>(serverIssues);if(validation!=null)all.addAll(validation.issues());
+        for(var issue:all)if(!issue.code().equals("CUSTOM_SERVER_VALIDATION")){String row=issue.code()+" / "+java.util.Objects.toString(issue.nodeOrEdgeId(),"回路全体")+"\n"+issue.message()+"\n"+issue.suggestion();if(seen.add(row))text.append("\n\n").append(row);}
+        minecraft.setScreen(new TextReportScreen(this,"状態・検証エラー全文",text.toString()));
     }
 
     private void setError(String message) {

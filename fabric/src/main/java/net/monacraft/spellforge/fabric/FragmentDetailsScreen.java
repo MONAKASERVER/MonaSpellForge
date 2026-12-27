@@ -14,6 +14,7 @@ final class FragmentDetailsScreen extends Screen {
   private final FragmentDefinition definition;
   private final int level;
   private final net.monacraft.spellforge.model.CustomFragmentInfo custom;
+  private Runnable internal;
   private List<String> lines = List.of();
   private int offset, rows;
 
@@ -26,6 +27,8 @@ final class FragmentDetailsScreen extends Screen {
     this.definition = definition;
     this.level = level;this.custom=custom;
   }
+
+  FragmentDetailsScreen(Screen parent,FragmentDefinition definition,int level,net.monacraft.spellforge.model.CustomFragmentInfo custom,Runnable internal){this(parent,definition,level,custom);this.internal=internal;}
 
   @Override
   protected void init() {
@@ -50,27 +53,10 @@ final class FragmentDetailsScreen extends Screen {
     }
     lines = List.copyOf(wrapped);
     offset = Math.clamp(offset, 0, Math.max(0, lines.size() - rows));
-    int bw = Math.max(22, (w - 32) / 3);
-    addRenderableWidget(
-        Button.builder(
-                Component.literal("前"),
-                b -> {
-                  offset = Math.max(0, offset - rows);
-                })
-            .bounds(x + 8, height - 34, bw, 22)
-            .build());
-    addRenderableWidget(
-        Button.builder(
-                Component.literal("次"),
-                b -> {
-                  offset = Math.min(Math.max(0, lines.size() - rows), offset + rows);
-                })
-            .bounds(x + 16 + bw, height - 34, bw, 22)
-            .build());
-    addRenderableWidget(
-        Button.builder(Component.literal("戻る"), b -> onClose())
-            .bounds(x + 24 + bw * 2, height - 34, bw, 22)
-            .build());
+    var labels=internal==null?List.of("前","次","戻る"):List.of("前","次","内部回路","戻る");
+    int bw=(w-8*(labels.size()+1))/labels.size();
+    for(int i=0;i<labels.size();i++){String label=labels.get(i);addRenderableWidget(Button.builder(Component.literal(label),button->{switch(label){case "前"->offset=Math.max(0,offset-rows);case "次"->offset=Math.min(Math.max(0,lines.size()-rows),offset+rows);case "内部回路"->internal.run();default->onClose();}}).bounds(x+8+i*(bw+8),height-34,bw,22).build());}
+
   }
 
   @Override

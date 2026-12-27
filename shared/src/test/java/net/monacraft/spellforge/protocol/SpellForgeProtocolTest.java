@@ -8,6 +8,13 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SpellForgeProtocolTest {
+    @Test void readonlyCircuitMessagesKeepPreviousOrdinalsAndRoundTrip() throws Exception {
+        assertEquals(34,SpellForgeProtocol.Type.WORKSHOP_REQ.ordinal());
+        for(var type:new SpellForgeProtocol.Type[]{SpellForgeProtocol.Type.CUSTOM_CIRCUIT_REQ,SpellForgeProtocol.Type.CUSTOM_CIRCUIT_DATA}){
+            var frame=new SpellForgeProtocol.Frame(type,UUID.randomUUID(),"view-session",null,1,"保存済み内部回路");assertEquals(frame,SpellForgeProtocol.decode(SpellForgeProtocol.encode(frame)));
+        }
+    }
+
     @Test void roundTripsFrame() throws Exception {
         var frame = new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.SAVE_REQ, UUID.randomUUID(), "token", UUID.randomUUID(), 42, "{\"x\":1}");
         assertEquals(frame, SpellForgeProtocol.decode(SpellForgeProtocol.encode(frame)));

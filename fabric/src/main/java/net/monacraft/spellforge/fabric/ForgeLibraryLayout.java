@@ -20,6 +20,7 @@ record ForgeLibraryLayout(int x, int y, int width, int height, boolean wide) {
     int listBottom() { return (wide ? paginationY() : actionY()) - 8; }
     int rows() { return Math.max(1, 1 + (listBottom() - listTop() - BUTTON_HEIGHT) / ROW_STEP); }
 
+    Rect statusDetails(){return new Rect(x+width-62,y+height-28,50,20);}
     Rect search() { return new Rect(x + 12, y + 51, listWidth() - 94, BUTTON_HEIGHT); }
     Rect filter() { return new Rect(x + listWidth() - 74, y + 51, 86, BUTTON_HEIGHT); }
     Rect row(int index) { return new Rect(x + 12, listTop() + index * ROW_STEP, listWidth(), BUTTON_HEIGHT); }

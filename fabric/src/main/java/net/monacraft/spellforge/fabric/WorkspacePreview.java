@@ -19,6 +19,7 @@ import java.util.UUID;
 final class WorkspacePreview {
     static void initialize() {
         if (!ClientPlatform.get().development() || !Boolean.getBoolean("monaspellforge.preview")) return;
+        if(Boolean.getBoolean("monaspellforge.previewReadability")){ReadabilityPreview.initialize();return;}
         if(Boolean.getBoolean("monaspellforge.previewNormalRing")){NormalRingPreview.initialize();return;}
         if(Boolean.getBoolean("monaspellforge.previewCustomInfo")){CustomInfoPreview.initialize();return;}
         if(Boolean.getBoolean("monaspellforge.previewWorkshopDiscovery")){WorkshopDiscoveryPreview.initialize();return;}

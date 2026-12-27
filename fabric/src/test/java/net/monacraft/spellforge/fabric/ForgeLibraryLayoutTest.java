@@ -11,7 +11,7 @@ class ForgeLibraryLayoutTest {
             for (int height = 240; height <= 720; height++) {
                 ForgeLibraryLayout layout = ForgeLibraryLayout.fit(width, height);
                 List<ForgeLibraryLayout.Rect> controls = new ArrayList<>();
-                controls.add(layout.search()); controls.add(layout.filter());
+                controls.add(layout.statusDetails());controls.add(layout.search()); controls.add(layout.filter());
                 for (int i = 0; i < layout.rows(); i++) { controls.add(layout.rowSelect(i)); controls.add(layout.rowRename(i)); }
                 for (int i = 0; i < 2; i++) controls.add(layout.pagination(i));
                 for (int i = 0; i < (layout.wide() ? 4 : 3); i++) controls.add(layout.action(i));

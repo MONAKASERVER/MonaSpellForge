@@ -1,6 +1,6 @@
 allprojects {
     group = "net.monacraft.spellforge"
-    version = "2.0.0-alpha.49"
+    version = "2.0.0-alpha.50"
 
     repositories {
         mavenCentral()

@@ -19,6 +19,9 @@ public final class MonaSpellForgeClient {
     private static KeyMapping radialKey;
     private static KeyMapping workbenchKey, hudKey;
     private static SpellForgeScreen workbench;
+    private static boolean customCircuitAvailable;
+    static boolean customCircuitAvailable(){return customCircuitAvailable;}
+    static String currentSessionToken(String fallback){return sessionToken.isBlank()?fallback:sessionToken;}
     private static MagicEquipmentScreen magicEquipment;
     private static UUID pendingNameRequest, pendingNameCircuit;
     private static long pendingNameDeadline;
@@ -69,7 +72,7 @@ public final class MonaSpellForgeClient {
         });
         ClientPlatform.get().registerReceiver(data -> {var client=Minecraft.getInstance();client.execute(()->receive(client,data));});
         ClientPlatform.get().onJoin(()->send(new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.HELLO,UUID.randomUUID(),"",null,0,ClientPlatform.get().loader()+"-26.1.2;fragments=210;compat-fragments=107;magic-equipment=0")));
-        ClientPlatform.get().onDisconnect(()->{sessionToken="";workshopAvailable=false;pendingWorkshopRequest=null;pendingWorkshopParent=null;refreshingSession=false;completionCircuits=java.util.List.of();completionRequests.clear();workbench=null;magicEquipment=null;pendingNameRequest=null;pendingNameParent=null;ArcSysDeveloperBridge.stopBridge();DesktopWorkspaceBridge.stop();});
+        ClientPlatform.get().onDisconnect(()->{sessionToken="";workshopAvailable=false;customCircuitAvailable=false;pendingWorkshopRequest=null;pendingWorkshopParent=null;refreshingSession=false;completionCircuits=java.util.List.of();completionRequests.clear();workbench=null;magicEquipment=null;pendingNameRequest=null;pendingNameParent=null;ArcSysDeveloperBridge.stopBridge();DesktopWorkspaceBridge.stop();});
         ClientPlatform.get().onStop(client -> DesktopWorkspaceBridge.stop());
         ClientPlatform.get().onTick(client -> {
             DesktopWorkspaceBridge.tick(workbench);
@@ -89,7 +92,9 @@ public final class MonaSpellForgeClient {
         try{
             var frame=SpellForgeProtocol.decode(data);
             if(frame.type()==SpellForgeProtocol.Type.ERROR&&frame.payload().equals("INVALID_SESSION")&&!refreshingSession){refreshingSession=true;send(new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.HELLO,UUID.randomUUID(),"",null,0,ClientPlatform.get().loader()+"-26.1.2;fragments=210;compat-fragments=107;magic-equipment=0"));}
-            if(frame.type()==SpellForgeProtocol.Type.HELLO_ACK){refreshingSession=false;workshopAvailable=frame.payload().contains("workshop=1");}
+            if(frame.type()==SpellForgeProtocol.Type.HELLO_ACK){sessionToken=frame.sessionToken();customCircuitAvailable=frame.payload().contains("custom-view=1");refreshingSession=false;workshopAvailable=frame.payload().contains("workshop=1");}
+            if(client.screen instanceof CustomCircuitScreen view&&view.accept(frame))return;
+            if(frame.type()==SpellForgeProtocol.Type.CUSTOM_CIRCUIT_DATA)return;
             if(client.screen instanceof ForgeWorkshopScreen workshop && workshop.accept(frame))return;
             if(!frame.sessionToken().isBlank()&&!frame.sessionToken().equals(sessionToken)){completionCircuits=java.util.List.of();completionRequests.clear();}
             if(acceptWorkshopProbe(client,frame))return;

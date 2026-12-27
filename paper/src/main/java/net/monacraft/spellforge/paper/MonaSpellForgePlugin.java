@@ -129,6 +129,7 @@ public final class MonaSpellForgePlugin extends JavaPlugin {
         }
     }
     @Override public void onDisable(){if(workshop!=null)try{workshop.close();}catch(Exception e){getLogger().warning(e.toString());}if(bedrockUi!=null)bedrockUi.close();if(equipmentRuntime!=null)equipmentRuntime.close();if(magicEquipment!=null)magicEquipment.close();if(customFragments!=null)try{customFragments.close();}catch(Exception e){getLogger().warning(e.toString());}if(equipment!=null)equipment.close();if(webEditor!=null)webEditor.close();if(arcRuntime!=null)arcRuntime.close();if(spells!=null)spells.shutdown();if(hud!=null)hud.close();if(mana!=null)mana.close();if(database!=null)try{database.close();}catch(Exception e){getLogger().warning("DB close failed: "+e.getMessage());}}
+    net.monacraft.spellforge.model.CustomCircuitView customCircuitView(org.bukkit.entity.Player p,java.util.UUID instance){return customFragments.circuitView(p,instance);}
     java.util.Map<String,Boolean> customHidden(org.bukkit.entity.Player p,java.util.Set<java.util.UUID> instances){return customFragments.hiddenInstances(p.getUniqueId(),instances);}
     java.util.Map<String,String> customNames(org.bukkit.entity.Player p,java.util.Set<java.util.UUID> instances){return customFragments.names(p.getUniqueId(),instances);}
     java.util.Map<String,net.monacraft.spellforge.model.CustomFragmentInfo> customInfo(org.bukkit.entity.Player p,java.util.Set<java.util.UUID> instances){return customFragments.infos(p.getUniqueId(),instances);}
