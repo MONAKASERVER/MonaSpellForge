@@ -64,7 +64,8 @@ public record CustomFragmentInfo(
         "威力目安 " + number(power) + " / DPS目安 " + number(dps),
         "発動頻度目安 " + number(fireRate) + "/秒",
         "消費魔力 " + number(mana) + " / 実行負荷 " + runtimeCost,
-        "射程・持続・発動条件は保存した内部回路に従います",
+        "単独配置: 内部トリガーで発動 / exec_in接続: 外部入力で発動",
+        "exec_outで後続へ接続できます。内部トリガーの追加配置は不要です",
         approvedMana ? "作成時に承認されたOP調整MPを維持します" : "通常のMP設定を使用します",
         "威力は保存前と同じ算出方法の目安です。装備・対象・条件で実ダメージは変わります");
   }

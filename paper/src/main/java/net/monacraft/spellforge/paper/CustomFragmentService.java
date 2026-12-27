@@ -940,6 +940,46 @@ final class CustomFragmentService implements AutoCloseable {
     return t;
   }
 
+  Circuit purchasePlacement(
+      UUID owner, UUID instance, net.monacraft.spellforge.api.CircuitService circuits) {
+    var t = templateFor(instance, owner);
+    if (t == null || !allowed(t, owner)) throw new IllegalArgumentException("この購入品の使用権がありません");
+    var existing =
+        circuits.getCircuits(owner).stream()
+            .filter(c -> c.nodes().stream().anyMatch(n -> n.fragmentInstanceId().equals(instance)))
+            .findFirst();
+    if (existing.isPresent()) return existing.get();
+    if (database.storedFragments(owner).stream().noneMatch(f -> f.instanceId().equals(instance)))
+      throw new IllegalArgumentException("欠片が保管庫にありません。取引状態を更新してください");
+    var base = Circuit.empty(owner);
+    var node =
+        new CircuitNode(UUID.randomUUID(), 0, instance, "CUSTOM_FRAGMENT", 1, Map.of(), 120, 80);
+    return new Circuit(
+        UUID.nameUUIDFromBytes(
+            (owner + ":purchase-edit:" + instance)
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+        owner,
+        t.name() + " v" + t.revision(),
+        0,
+        base.schemaVersion(),
+        List.of(node),
+        List.of(),
+        base.createdAt(),
+        base.updatedAt());
+  }
+
+  String purchaseLocation(
+      UUID owner, UUID instance, net.monacraft.spellforge.api.CircuitService circuits) {
+    var existing =
+        circuits.getCircuits(owner).stream()
+            .filter(c -> c.nodes().stream().anyMatch(n -> n.fragmentInstanceId().equals(instance)))
+            .findFirst();
+    if (existing.isPresent()) return "配置済み: " + existing.get().name();
+    return database.storedFragments(owner).stream().anyMatch(f -> f.instanceId().equals(instance))
+        ? "欠片保管庫（未配置）"
+        : "配送待ち・状態を更新してください";
+  }
+
   void grantVirtual(UUID owner, UUID template, int revision, UUID instance) {
     Template t = Objects.requireNonNull(get(template, revision), "欠片が見つかりません");
     if (!t.author().equals(owner) && !t.policy().equals("AUTHOR_SALE"))

@@ -119,6 +119,12 @@ final class CompressedStatsSmoke {
               .withContent(
                   List.of(outerTrigger, macro),
                   List.of(e(outerTrigger, "exec_out", macro, "exec_in")));
+      if (Boolean.getBoolean("monaspellforge.standaloneMacroSmoke")) {
+        outer = Circuit.empty(p.getUniqueId()).withContent(List.of(macro), List.of());
+        check(
+            circuits.validate(outer).valid(),
+            "standalone compressed node validates without outer trigger");
+      }
       outer = circuits.save(outer, 0).circuit();
       UUID outerId = outer.circuitId();
       var result = spells.cast(p, source.circuitId(), "MANUAL");
@@ -134,8 +140,14 @@ final class CompressedStatsSmoke {
                   target.setNoDamageTicks(0);
                   damage[0] = 0;
                   p.setOp(false);
-                  var cast = spells.cast(p, outerId, "MANUAL");
-                  check(cast.accepted(), "compressed tuned circuit accepted after OP revocation");
+                  var cast =
+                      spells.cast(
+                          p,
+                          outerId,
+                          Boolean.getBoolean("monaspellforge.standaloneMacroSmoke")
+                              ? "RIGHT_CLICK"
+                              : "MANUAL");
+                  check(cast.accepted(), "compressed tuned circuit accepted after OP revocation: "+cast.code()+" / "+cast.message());
                   Bukkit.getScheduler()
                       .runTaskLater(
                           test,

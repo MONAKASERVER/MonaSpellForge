@@ -38,6 +38,20 @@ final class ExpansionRuntime implements Listener, TargetPipeline.History {
   private final Set<UUID> nested = new HashSet<>();
   private final BukkitTask task;
 
+  private record TriggerPlan(UUID circuit,long revision,boolean operator,CircuitNode trigger){}
+  private final Map<UUID,TriggerPlan> triggerPlans=new HashMap<>();
+  private CircuitNode activeTrigger(Player player,Circuit active){
+    var cached=triggerPlans.get(player.getUniqueId());
+    if(cached!=null&&cached.circuit().equals(active.circuitId())&&cached.revision()==active.revision()&&cached.operator()==player.isOp())return cached.trigger();
+    List<CircuitNode> nodes=active.nodes();
+    if(nodes.stream().anyMatch(n->n.fragmentId().equals("CUSTOM_FRAGMENT"))){
+      var compiled=spells.compileEquipment(player,active);nodes=compiled==null?List.of():compiled.executionOrder();
+    }
+    var trigger=nodes.stream().filter(n->n.fragmentId().startsWith("ON_")||n.fragmentId().equals("PERIODIC_SIGNAL")).findFirst().orElse(null);
+    triggerPlans.put(player.getUniqueId(),new TriggerPlan(active.circuitId(),active.revision(),player.isOp(),trigger));
+    return trigger;
+  }
+
   private record Stack(int count, String pole, long expires, UUID circuit) {}
 
   private static final class Construct {
@@ -905,15 +919,11 @@ final class ExpansionRuntime implements Listener, TargetPipeline.History {
           .getWorld()
           .spawnParticle(Particle.END_ROD, c.origin.clone().add(0, 1, 0), 2, .7, .2, .7, 0);
     }
+    triggerPlans.keySet().removeIf(id->Bukkit.getPlayer(id)==null);
     for (Player p : Bukkit.getOnlinePlayers()) {
       Circuit active = database.activeCircuit(p.getUniqueId()).orElse(null);
       if (active == null) continue;
-      CircuitNode trigger =
-          active.nodes().stream()
-              .filter(n ->
-                  (n.fragmentId().startsWith("ON_") || n.fragmentId().equals("PERIODIC_SIGNAL")))
-              .findFirst()
-              .orElse(null);
+      CircuitNode trigger = activeTrigger(p,active);
       if (trigger == null) continue;
       String id = trigger.fragmentId();
       if (id.equals("PERIODIC_SIGNAL")) emit(p, id);

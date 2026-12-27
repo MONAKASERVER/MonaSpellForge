@@ -139,6 +139,7 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
                 try{
                     if(frame.type()==SpellForgeProtocol.Type.WORKSHOP_ACTION){
                         if(WorkshopService.text(request,"action").equals("template")){Circuit created=workshop.template(player,WorkshopService.text(request,"id"),ownedFragments(player));send(player,new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.WORKSHOP_DATA,frame.requestId(),token,null,0,workshop.snapshot(player,page,"テンプレートを配置しました。保存すると必要な欠片を使用します").toString()));openCircuit(player,token,created);return;}
+                        if(WorkshopService.text(request,"action").equals("openPurchase")){Circuit created=workshop.purchaseCircuit(player,request);send(player,new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.WORKSHOP_DATA,frame.requestId(),token,null,0,workshop.snapshot(player,page,"購入した欠片の編集画面を開きます。保存で配置を確定します",request).toString()));openCircuit(player,token,created);return;}
                         message=workshop.action(player,frame.requestId(),request);
                     }
                 }catch(IllegalArgumentException|IllegalStateException failure){message=java.util.Objects.toString(failure.getMessage(),"処理できませんでした");}

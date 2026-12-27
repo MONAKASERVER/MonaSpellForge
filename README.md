@@ -1,5 +1,7 @@
 # MonaSpellForge
 
+alpha.46は自作欠片を単独配置したときに内部トリガーで発動できるようにします。外部exec_in接続にも対応し、購入した欠片一覧から配置・既存回路の編集を直接開けます。alpha.45の管理機能も含みます。Paper・Mod双方の更新とMain再起動が必要です。[操作・仕様・検証](docs/custom-fragment-trigger-alpha46-ja.md)。
+
 alpha.45は創造欠片の管理画面を追加します。同じIDでの改版、過去版、検索、保管数・出品状況、非表示と復帰に対応し、重複圧縮を防ぎます。旧版・既存配布品は維持します。Paper・Mod双方の更新とMain再起動が必要です。[操作・仕様・検証](docs/custom-fragment-management-alpha45-ja.md)。
 
 alpha.44はOP承認MPを持つ創造欠片の販売に対応します。OP専用欠片は販売不可、通常の負荷上限と転売禁止は維持します。創造欠片の固定表示「威力1・魔力9」を個体情報へ変更し、圧縮時の補助効果と魔力依存効果も保持します。Paper・Mod双方の更新とMain再起動が必要です。[仕様・移行・検証](docs/custom-fragment-approval-alpha44-ja.md)。

@@ -79,7 +79,7 @@ public final class CircuitCompiler {
         long shapes = resolved.values().stream().filter(d -> d.category() == Category.SHAPE).count();
         if(triggers==0&&circuit.nodes().stream().anyMatch(n->n.fragmentId().equals("PERIODIC_SIGNAL")))triggers=1;
         if (triggers == 0) error(issues, "NO_TRIGGER", null, "発動条件がありません", "TRIGGER欠片を配置してください");
-        if (triggers > 1) error(issues, "MULTIPLE_TRIGGERS", null, "1回路に配置できる発動条件は1つです", "TRIGGER欠片を1つだけ残してください");
+        if (triggers > 1) error(issues, "MULTIPLE_TRIGGERS", null, "1回路に配置できる発動条件は1つです", "自作欠片の内部トリガーを使う場合は単独配置、外部トリガーを使う場合はexec_inへ接続してください");
         if (shapes == 0) error(issues, "NO_SHAPE", null, "魔術形状がありません", "SHAPE欠片を配置してください");
 
         ArrayDeque<UUID> queue = new ArrayDeque<>();

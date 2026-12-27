@@ -101,6 +101,61 @@ class CustomFragmentManagementTest {
   }
 
   @Test
+  void purchasedMacroCanBeOpenedAloneAndRunsItsSavedTriggerWithoutAnotherFragment()
+      throws Exception {
+    try (var db = new SpellDatabase(dir.resolve("spell.sqlite"));
+        var custom = new CustomFragmentService(plugin(), null, db, FragmentCatalog.defaults())) {
+      var compiler =
+          new net.monacraft.spellforge.compiler.CircuitCompiler(
+              FragmentCatalog.defaults(), c -> custom.expand(c, false));
+      var circuits = new DefaultCircuitService(db, compiler);
+      var t = custom.compress(player(owner), source(), "購入した炎弾", "", UUID.randomUUID());
+      UUID token = UUID.randomUUID();
+      custom.grantVirtual(buyer, t.id(), 1, token);
+      var placement = custom.purchasePlacement(buyer, token, circuits);
+      assertEquals(1, placement.nodes().size());
+      var result = compiler.compile(placement);
+      assertTrue(result.valid(), result.issues().toString());
+      assertEquals(custom.info(t).mana(), result.spell().manaCost());
+      var online =
+          (Player)
+              Proxy.newProxyInstance(
+                  getClass().getClassLoader(),
+                  new Class[] {Player.class},
+                  (p, m, a) ->
+                      switch (m.getName()) {
+                        case "getUniqueId" -> buyer;
+                        case "isOnline" -> true;
+                        case "isOp" -> false;
+                        default -> null;
+                      });
+      var effects = new ArrayList<CompiledSpell>();
+      var done = new ArrayList<Boolean>();
+      new MacroFlowRuntime(
+              null,
+              online,
+              result.spell(),
+              effects::add,
+              n -> {},
+              (ok, code) -> done.add(ok),
+              task -> {
+                throw new AssertionError("unexpected scheduling");
+              },
+              () -> true)
+          .start("RIGHT_CLICK");
+      assertEquals(1, effects.size());
+      assertEquals(List.of(true), done);
+      db.saveEmbedded(placement, 0, Set.of(token), List.of());
+      assertEquals(
+          placement.circuitId(), custom.purchasePlacement(buyer, token, circuits).circuitId());
+      assertTrue(db.storedFragments(buyer).isEmpty());
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> custom.purchasePlacement(UUID.randomUUID(), token, circuits));
+    }
+  }
+
+  @Test
   void repeatedCompressionDoesNotMultiplyAndHistoryPagesDoNotLoseVersions() throws Exception {
     try (var db = new SpellDatabase(dir.resolve("spell.sqlite"));
         var custom = new CustomFragmentService(plugin(), null, db, FragmentCatalog.defaults())) {

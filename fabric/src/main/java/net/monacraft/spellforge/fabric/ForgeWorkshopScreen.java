@@ -18,6 +18,7 @@ final class ForgeWorkshopScreen extends Screen {
   private String project = "", revisionTarget = "", revisionName = "", search = "";
   private int headRevision;
   private boolean hidden;
+  private String pendingAction = "";
   private UUID pending;
   private long deadline;
   private boolean sent, uncertain, pendingMutation;
@@ -68,6 +69,7 @@ final class ForgeWorkshopScreen extends Screen {
           case 1 -> "circuits";
           case 2 -> "templates";
           case 3 -> "listings";
+          case 5 -> "purchases";
           default -> "orders";
         };
     return data.has(key) ? data.getAsJsonArray(key) : new JsonArray();
@@ -100,17 +102,17 @@ final class ForgeWorkshopScreen extends Screen {
   @Override
   protected void init() {
     int x = x(), y = y(), w = w(), h = h();
-    String[] tabs = {"入門テンプレ", "回路を圧縮", "欠片管理", "販売ショップ", "取引履歴"};
-    for (int i = 0; i < 5; i++) {
+    String[] tabs = {"入門テンプレ", "回路を圧縮", "欠片管理", "販売ショップ", "取引履歴", "購入した欠片"};
+    for (int i = 0; i < tabs.length; i++) {
       final int t = i;
       button(
                   tabs[i],
-                  x + 10 + i * ((w - 20) / 5),
+                  x + 10 + i * ((w - 20) / tabs.length),
                   y + 35,
-                  (w - 24) / 5,
+                  (w - 24) / tabs.length,
                   () -> {
                     tab = t;
-                    revisionTarget="";
+                    revisionTarget = "";
                     project = "";
                     page = offset = 0;
                     selected = "";
@@ -129,6 +131,7 @@ final class ForgeWorkshopScreen extends Screen {
           (id.equals(selected) ? "▶ " : "")
               + (tab == 4 ? text(e, "state") : text(e, "name"))
               + (tab == 2 ? " v" + text(e, "revision") + " · " + text(e, "id").substring(0, 8) : "")
+              + (tab == 5 ? " v" + text(e, "revision") : "")
               + (tab == 3 ? " / " + text(e, "price") + " MONA" : "");
       var b =
           button(
@@ -151,6 +154,15 @@ final class ForgeWorkshopScreen extends Screen {
                   (tab == 4
                           ? text(e, "id") + "\n" + text(e, "state")
                           : text(e, "name") + "\n" + text(e, "description"))
+                      + (tab == 5
+                          ? "\n"
+                              + text(e, "state")
+                              + "\n"
+                              + text(e, "location")
+                              + "\n取引額: "
+                              + text(e, "price")
+                              + " MONA"
+                          : "")
                       + (tab == 0 ? "\n必要: " + text(e, "needs") : "")
                       + (tab == 2
                           ? "\n欠片ID: "
@@ -303,17 +315,22 @@ final class ForgeWorkshopScreen extends Screen {
                 })
             .active =
         pending == null
-            && (tab == 2 && data.has("templateHasNext")
+            && (tab == 5 && data.has("purchaseHasNext")
                 ? offset + capacity() < entries().size()
-                    || data.get("templateHasNext").getAsBoolean()
-                : entries().size() > 0);
+                    || data.get("purchaseHasNext").getAsBoolean()
+                : (tab == 2 && data.has("templateHasNext")
+                    ? offset + capacity() < entries().size()
+                        || data.get("templateHasNext").getAsBoolean()
+                    : entries().size() > 0));
     button("更新", x + 18 + bw * 2, fy, bw, this::refresh).active = pending == null;
     button(
-                tab == 3
-                    ? "購入 / 取消"
-                    : tab == 2
-                        ? (e != null && !text(e, "listingId").isBlank() ? "出品取消" : "出品")
-                        : tab == 1 ? (revisionTarget.isBlank() ? "新規圧縮" : "新版を保存") : "作成",
+                tab == 5
+                    ? "配置 / 編集"
+                    : tab == 3
+                        ? "購入 / 取消"
+                        : tab == 2
+                            ? (e != null && !text(e, "listingId").isBlank() ? "出品取消" : "出品")
+                            : tab == 1 ? (revisionTarget.isBlank() ? "新規圧縮" : "新版を保存") : "作成",
                 x + 22 + bw * 3,
                 fy,
                 bw,
@@ -323,6 +340,7 @@ final class ForgeWorkshopScreen extends Screen {
             && !uncertain
             && tab != 4
             && e != null
+            && (tab != 5 || e.has("ready") && e.get("ready").getAsBoolean())
             && (tab != 1 || text(e, "error").isEmpty())
             && (tab != 2 || e.get("sellable").getAsBoolean() || !text(e, "listingId").isBlank());
     button("戻る", x + 26 + bw * 4, fy, bw, this::onClose).active = pending == null;
@@ -381,7 +399,8 @@ final class ForgeWorkshopScreen extends Screen {
     JsonObject q = new JsonObject();
     q.addProperty("id", text(e, "id"));
     if (e.has("revision")) q.add("revision", e.get("revision"));
-    if (tab == 0) action("template", q);
+    if (tab == 5) action("openPurchase", q);
+    else if (tab == 0) action("template", q);
     else if (tab == 1) {
       q.addProperty("name", name);
       q.addProperty("description", description);
@@ -422,6 +441,7 @@ final class ForgeWorkshopScreen extends Screen {
 
   private void action(String action, JsonObject q) {
     q.addProperty("action", action);
+    pendingAction = action;
     send(SpellForgeProtocol.Type.WORKSHOP_ACTION, q);
   }
 
@@ -461,8 +481,15 @@ final class ForgeWorkshopScreen extends Screen {
         page = offset = 0;
         selected = "";
       }
+      if (pendingMutation && pendingAction.equals("buy") && data.has("purchases")) {
+        tab = 5;
+        page = offset = 0;
+        selected = "";
+      }
       status = text(data, "message");
       if (tab == 2 && !manager()) status = "管理画面はサーバー側alpha.45以降への更新が必要です";
+      if (tab == 5 && !data.has("purchases")) status = "購入品一覧はサーバー側alpha.46以降への更新が必要です";
+      if (tab == 5 && status.isBlank()) status = "購入品はここから直接配置できます。配送済みなら再購入は不要です。";
       if (status.isBlank())
         status = tab == 2 ? "新版を作成 → 保存済み回路を選択。版履歴から旧版も確認できます。" : "購入品は欠片保管庫から回路へ配置できます。転売・再圧縮は不可。";
       if (uncertain) status = "取引結果が未確認です。再購入せず履歴と運営に確認してください。";
@@ -555,6 +582,14 @@ final class ForgeWorkshopScreen extends Screen {
           dy + 3,
           w - 24,
           ForgeTheme.MUTED);
+    if (tab == 5 && e != null)
+      line(
+          g,
+          text(e, "state") + " / " + text(e, "location"),
+          x + 12,
+          dy + 32,
+          w - 24,
+          ForgeTheme.ACCENT);
     if (tab == 3 && e != null)
       line(
           g,

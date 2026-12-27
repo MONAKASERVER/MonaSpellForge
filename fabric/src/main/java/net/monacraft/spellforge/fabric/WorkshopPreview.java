@@ -59,7 +59,8 @@ final class WorkshopPreview {
                     d.addProperty("management", true);
                     d.addProperty("templateHasNext", false);
                     for (String key :
-                        List.of("recipes", "circuits", "templates", "listings", "orders"))
+                        List.of(
+                            "recipes", "circuits", "templates", "listings", "orders", "purchases"))
                       d.add(key, new JsonArray());
                     for (var r : net.monacraft.spellforge.catalog.StarterCircuitTemplates.ALL) {
                       JsonObject j = new JsonObject();
@@ -69,7 +70,7 @@ final class WorkshopPreview {
                       j.addProperty("needs", String.join(" / ", r.fragments()));
                       d.getAsJsonArray("recipes").add(j);
                     }
-                    for (String key : List.of("circuits", "templates", "listings")) {
+                    for (String key : List.of("circuits", "templates", "listings", "purchases")) {
                       JsonObject j = new JsonObject();
                       j.addProperty(
                           "id", key.equals("templates") ? projectId : UUID.randomUUID().toString());
@@ -92,6 +93,9 @@ final class WorkshopPreview {
                       j.addProperty("price", "1000.00");
                       j.addProperty("cents", 100000);
                       j.addProperty("mine", false);
+                      j.addProperty("ready", true);
+                      j.addProperty("state", "完了・欠片保管庫へ配送済み");
+                      j.addProperty("location", "欠片保管庫（未配置）");
                       d.getAsJsonArray(key).add(j);
                     }
                     if (lastQuery.has("project")
@@ -215,9 +219,22 @@ final class WorkshopPreview {
                             lastQuery.get("hidden").getAsBoolean(),
                             "hidden entries can be requested and restored");
                       }
-                      if (ticks == 105) {
+                      if (ticks == 105) click(c, "購入した欠片");
+                      if (ticks == 110) click(c, "神鳴追尾弾");
+                      if (ticks == 115) shot(c, "alpha46-purchased.png");
+                      if (ticks == 120) {
+                        click(c, "配置 / 編集");
+                        check(
+                            mutations == 2,
+                            "opening purchased fragment sends exactly one placement request");
+                      }
+                      if (ticks == 125)
+                        check(
+                            lastQuery.get("action").getAsString().equals("openPurchase"),
+                            "placement never sends another payment request");
+                      if (ticks == 135) {
                         org.slf4j.LoggerFactory.getLogger("MonaSpellForge")
-                            .info("WORKSHOP_UI_COMPLETE alpha45");
+                            .info("WORKSHOP_UI_COMPLETE alpha46");
                         c.stop();
                       }
                     } catch (Exception e) {

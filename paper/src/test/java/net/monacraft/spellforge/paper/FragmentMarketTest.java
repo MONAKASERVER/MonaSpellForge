@@ -63,6 +63,10 @@ class FragmentMarketTest {
           IllegalArgumentException.class, () -> e.buy(UUID.randomUUID(), buyer, l.id(), 10000));
       e.recover(buyer);
       assertEquals(1, m.debits);
+      assertEquals(1, e.purchases(buyer, 0).size());
+      assertTrue(e.purchases(UUID.randomUUID(), 0).isEmpty());
+      assertTrue(e.purchases(buyer, 1).isEmpty());
+      assertEquals(request, e.purchases(buyer, 0).getFirst().id());
       assertEquals(1, g.grants.size());
       assertEquals(10000, e.balance(author));
       var payout = UUID.randomUUID();

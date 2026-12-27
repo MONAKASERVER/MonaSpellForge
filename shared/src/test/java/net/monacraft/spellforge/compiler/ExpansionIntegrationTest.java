@@ -63,6 +63,47 @@ class ExpansionIntegrationTest {
   }
 
   @Test
+  void standaloneMacroKeepsItsSavedTriggerAndCanReturnToAnotherMacro() {
+    var body = attack("ON_HIT");
+    var macro = n(0, "CUSTOM_FRAGMENT");
+    var compiler = new CircuitCompiler(catalog, c -> CustomFragmentExpander.expand(c, n -> body));
+    var result = compiler.compile(circuit(List.of(macro), List.of()));
+    assertTrue(result.valid(), result.issues().toString());
+    assertEquals(
+        1,
+        result.spell().executionOrder().stream()
+            .filter(n -> n.fragmentId().equals("ON_HIT"))
+            .count());
+    var next = n(1, "CUSTOM_FRAGMENT");
+    result =
+        compiler.compile(
+            circuit(List.of(macro, next), List.of(e(macro, "exec_out", next, "exec_in"))));
+    assertTrue(result.valid(), result.issues().toString());
+    assertEquals(
+        1,
+        result.spell().executionOrder().stream()
+            .filter(n -> n.fragmentId().equals("ON_HIT"))
+            .count());
+  }
+
+  @Test
+  void standaloneOperatorTriggerCannotBeLaunderedAndInvalidBoundaryPortsAreRejected() {
+    var body = attack("ON_ADMIN_COMMAND");
+    var macro = n(0, "CUSTOM_FRAGMENT");
+    var compiler = new CircuitCompiler(catalog, c -> CustomFragmentExpander.expand(c, n -> body));
+    assertFalse(compiler.compile(circuit(List.of(macro), List.of())).valid());
+    assertTrue(compiler.compile(circuit(List.of(macro), List.of()), true).valid());
+    var trigger = n(1, "RIGHT_CLICK");
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            CustomFragmentExpander.expand(
+                circuit(
+                    List.of(trigger, macro), List.of(e(trigger, "exec_out", macro, "not_a_port"))),
+                n -> body));
+  }
+
+  @Test
   void nestedCustomFragmentsExpandAndCountTheirRealCosts() {
     Circuit body = attack("RIGHT_CLICK");
     var trigger = n(0, "RIGHT_CLICK");

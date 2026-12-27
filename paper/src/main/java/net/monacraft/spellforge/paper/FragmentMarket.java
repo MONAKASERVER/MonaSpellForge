@@ -333,6 +333,22 @@ final class FragmentMarket implements AutoCloseable {
     }
   }
 
+  synchronized List<Order> purchases(UUID buyer, int page) {
+    try (var q =
+        db.prepareStatement(
+            "SELECT * FROM orders WHERE buyer=? ORDER BY created DESC LIMIT 9 OFFSET ?")) {
+      q.setString(1, buyer.toString());
+      q.setInt(2, Math.clamp(page, 0, 100000) * 8);
+      try (var r = q.executeQuery()) {
+        var result = new ArrayList<Order>();
+        while (r.next()) result.add(order(r));
+        return result;
+      }
+    } catch (SQLException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
   synchronized List<Order> orders(UUID buyer) {
     try (var q =
         db.prepareStatement("SELECT * FROM orders WHERE buyer=? ORDER BY created DESC LIMIT 8")) {

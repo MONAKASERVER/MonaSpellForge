@@ -150,6 +150,16 @@ final class WorkshopService implements AutoCloseable {
     }
   }
 
+  Circuit purchaseCircuit(Player p, JsonObject q) {
+    market.recover(p.getUniqueId());
+    var order = market.order(uuid(q, "id"));
+    if (order == null
+        || !order.buyer().equals(p.getUniqueId())
+        || !order.state().equals("COMPLETE"))
+      throw new IllegalArgumentException("配送完了した自分の購入品を選んでください。再購入は不要です");
+    return custom.purchasePlacement(p.getUniqueId(), order.id(), circuits);
+  }
+
   JsonObject snapshot(Player p, int requestedPage, String message) {
     return snapshot(p, requestedPage, message, new JsonObject());
   }
@@ -157,9 +167,13 @@ final class WorkshopService implements AutoCloseable {
   JsonObject snapshot(Player p, int requestedPage, String message, JsonObject query) {
     int page = Math.clamp(requestedPage, 0, 100000);
     UUID owner = p.getUniqueId();
-    int view = query.has("view") ? Math.clamp(query.get("view").getAsInt(), 0, 4) : -1;
+    int view = query.has("view") ? Math.clamp(query.get("view").getAsInt(), 0, 5) : -1;
     if (text(query, "action").equals("revise") && message.startsWith("保存しました:")) {
       view = 2;
+      page = 0;
+    }
+    if (text(query, "action").equals("buy")) {
+      view = 5;
       page = 0;
     }
     try {
@@ -170,6 +184,7 @@ final class WorkshopService implements AutoCloseable {
     }
     JsonObject data = new JsonObject();
     data.addProperty("page", page);
+    data.addProperty("view", view);
     data.addProperty("message", message);
     data.addProperty("proceeds", FragmentMarket.amount(market.balance(owner)));
     JsonArray recipes = new JsonArray();
@@ -270,6 +285,26 @@ final class WorkshopService implements AutoCloseable {
       orders.add(x);
     }
     data.add("orders", orders);
+    var purchases =
+        view == 5 ? market.purchases(owner, page) : List.<FragmentMarket.Order>of();
+    data.addProperty("purchaseHasNext", purchases.size() > 8);
+    var bought = new JsonArray();
+    for (var order : purchases.stream().limit(8).toList()) {
+      var t = custom.get(order.template(), order.revision());
+      if (t == null) continue;
+      var item = metadata(t);
+      item.addProperty("id", order.id().toString());
+      item.addProperty("state", state(order.state()));
+      item.addProperty("ready", order.state().equals("COMPLETE"));
+      item.addProperty("price", FragmentMarket.amount(order.cents()));
+      item.addProperty(
+          "location",
+          order.state().equals("COMPLETE")
+              ? custom.purchaseLocation(owner, order.id(), circuits)
+              : "再購入せず状態を更新してください");
+      bought.add(item);
+    }
+    data.add("purchases", bought);
     return data;
   }
 

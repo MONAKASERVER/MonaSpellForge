@@ -4,8 +4,19 @@ import java.util.*;
 import java.util.function.Function;
 import net.monacraft.spellforge.model.SpellModel.*;
 
-/** Expands immutable macro snapshots, including EXEC boundary wiring; nested macros are rejected. */
+/**
+ * Expands immutable macro snapshots, including EXEC boundary wiring; nested macros are rejected.
+ */
 public final class CustomFragmentExpander {
+  private static final Set<String> TRIGGER_IDS;
+
+  static {
+    var ids = new HashSet<String>();
+    for (var d : net.monacraft.spellforge.catalog.FragmentCatalog.defaults().all())
+      if (d.category() == Category.TRIGGER || d.id().equals("PERIODIC_SIGNAL")) ids.add(d.id());
+    TRIGGER_IDS = Set.copyOf(ids);
+  }
+
   public static Circuit expand(Circuit outer, Function<CircuitNode, Circuit> resolve) {
     return expand(outer, resolve, 0, new HashSet<>());
   }
@@ -27,22 +38,19 @@ public final class CustomFragmentExpander {
                 .anyMatch(n ->
                     net.monacraft.spellforge.catalog.ExpansionCatalog.operatorOnly(n.fragmentId())
                         || Boolean.parseBoolean(n.parameters().get("requires_operator")));
+        List<CircuitEdge>
+            before = edges.stream().filter(e -> e.targetNodeId().equals(macro.nodeId())).toList(),
+            after = edges.stream().filter(e -> e.sourceNodeId().equals(macro.nodeId())).toList();
+        if (before.stream().anyMatch(e -> !e.targetPortId().equals("exec_in"))
+            || after.stream().anyMatch(e -> !e.sourcePortId().equals("exec_out")))
+          throw new IllegalArgumentException("CUSTOM_PORT: 自作欠片の接続にはexec_in / exec_outを使ってください");
+        boolean called = !before.isEmpty();
         Set<UUID> triggers = new HashSet<>();
         for (CircuitNode n : body.nodes())
-          if (n.fragmentId().equals("RIGHT_CLICK")
-              || n.fragmentId().startsWith("ON_")
-              || Set.of(
-                      "SNEAK",
-                      "DAMAGE_TAKEN",
-                      "LAND",
-                      "PROJECTILE_HIT",
-                      "KILL_CONFIRM",
-                      "ARMAMENT_SHIFT",
-                      "PERIODIC_SIGNAL")
-                  .contains(n.fragmentId())) triggers.add(n.nodeId());
+          if (TRIGGER_IDS.contains(n.fragmentId())) triggers.add(n.nodeId());
         Map<UUID, UUID> ids = new HashMap<>();
         for (CircuitNode n : body.nodes())
-          if (!triggers.contains(n.nodeId()))
+          if (!called || !triggers.contains(n.nodeId()))
             ids.put(
                 n.nodeId(),
                 UUID.nameUUIDFromBytes(
@@ -82,9 +90,6 @@ public final class CustomFragmentExpander {
                     mark(n.parameters(), privileged, macro.nodeId()),
                     n.uiX(),
                     n.uiY()));
-        List<CircuitEdge>
-            before = edges.stream().filter(e -> e.targetNodeId().equals(macro.nodeId())).toList(),
-            after = edges.stream().filter(e -> e.sourceNodeId().equals(macro.nodeId())).toList();
         edges.removeIf(e ->
             e.sourceNodeId().equals(macro.nodeId()) || e.targetNodeId().equals(macro.nodeId()));
         for (CircuitEdge e : body.edges())

@@ -257,6 +257,7 @@ public final class FragmentCatalog {
 
     private static List<PortDefinition> logicPorts(String id, PortDefinition execIn, PortDefinition execOut) {
         if(id.startsWith("SUMMON_")||Set.of("DESUMMON","DISASSEMBLE").contains(id))return List.of(execIn,execOut,new PortDefinition("entity_in",PortType.ENTITY,Direction.INPUT,Multiplicity.ZERO),new PortDefinition("location_in",PortType.LOCATION,Direction.INPUT,Multiplicity.ZERO),new PortDefinition("entity_out",PortType.ENTITY,Direction.OUTPUT,Multiplicity.MANY));
+        if(id.equals("CUSTOM_FRAGMENT"))return List.of(new PortDefinition("exec_in",PortType.EXEC,Direction.INPUT,Multiplicity.ZERO),execOut);
         if(id.equals("PERIODIC_SIGNAL"))return List.of(new PortDefinition("exec_in",PortType.EXEC,Direction.INPUT,Multiplicity.ZERO),execOut);
         return switch (id) {
             case "MOB_SENSOR" -> List.of(execIn, execOut,
