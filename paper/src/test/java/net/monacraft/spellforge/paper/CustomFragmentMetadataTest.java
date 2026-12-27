@@ -21,7 +21,9 @@ class CustomFragmentMetadataTest {
           new CustomFragmentInfo(
               "名".repeat(64), "説明".repeat(128), 1, 25, 19200, 19200, 1, 83, 383, true, true, ""));
     }
-    var batches = CustomFragmentMetadata.batches(names, infos, new Gson());
+    var hidden = new HashMap<String, Boolean>();
+    names.keySet().forEach(id -> hidden.put(id, true));
+    var batches = CustomFragmentMetadata.batches(names, infos, hidden, new Gson());
     assertTrue(batches.size() > 1);
     int n = 0;
     for (String json : batches) {
@@ -29,6 +31,11 @@ class CustomFragmentMetadataTest {
       var data = JsonParser.parseString(json).getAsJsonObject();
       assertTrue(data.get("appendNames").getAsBoolean());
       n += data.getAsJsonObject("customInfo").size();
+      assertEquals(
+          data.getAsJsonObject("customInfo").size(), data.getAsJsonObject("customHidden").size());
+      data.getAsJsonObject("customHidden")
+          .entrySet()
+          .forEach(e -> assertTrue(e.getValue().getAsBoolean()));
       assertFalse(json.contains("\"body\""));
       assertFalse(json.contains("fragmentInstanceId"));
     }

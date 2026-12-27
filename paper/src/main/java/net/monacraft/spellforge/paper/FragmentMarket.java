@@ -119,6 +119,20 @@ final class FragmentMarket implements AutoCloseable {
         r.getInt("active") != 0);
   }
 
+  synchronized Listing active(UUID template, int revision) {
+    try (var q =
+        db.prepareStatement(
+            "SELECT * FROM listings WHERE active=1 AND template=? AND revision=?")) {
+      q.setString(1, template.toString());
+      q.setInt(2, revision);
+      try (var r = q.executeQuery()) {
+        return r.next() ? listing(r) : null;
+      }
+    } catch (SQLException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
   synchronized List<Listing> listings(int page) {
     try (var q =
         db.prepareStatement(

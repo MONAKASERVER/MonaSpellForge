@@ -142,7 +142,7 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
                         message=workshop.action(player,frame.requestId(),request);
                     }
                 }catch(IllegalArgumentException|IllegalStateException failure){message=java.util.Objects.toString(failure.getMessage(),"処理できませんでした");}
-                send(player,new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.WORKSHOP_DATA,frame.requestId(),token,null,0,workshop.snapshot(player,page,message).toString()));return;
+                send(player,new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.WORKSHOP_DATA,frame.requestId(),token,null,0,workshop.snapshot(player,page,message,request).toString()));return;
             }
 
             if(frame.type()==SpellForgeProtocol.Type.MAGIC_EQUIP_REQ||frame.type()==SpellForgeProtocol.Type.MAGIC_EQUIP_ACTION){
@@ -334,7 +334,8 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
         send(player, new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.EDITOR_DATA, UUID.randomUUID(), token,
                 circuit.circuitId(), circuit.revision(), operatorPayload(result.payload(), player.isOp(),Map.of())));
         var infos=plugin instanceof MonaSpellForgePlugin mona?mona.customInfo(player,customIds):Map.<String,net.monacraft.spellforge.model.CustomFragmentInfo>of();
-        for(String metadata:CustomFragmentMetadata.batches(names,infos,gson))send(player,new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.EDITOR_DATA,UUID.randomUUID(),token,circuit.circuitId(),circuit.revision(),metadata));
+        var hidden=plugin instanceof MonaSpellForgePlugin mona?mona.customHidden(player,customIds):Map.<String,Boolean>of();
+        for(String metadata:CustomFragmentMetadata.batches(names,infos,hidden,gson))send(player,new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.EDITOR_DATA,UUID.randomUUID(),token,circuit.circuitId(),circuit.revision(),metadata));
     }
 
     private String operatorPayload(String payload, boolean operator,Map<String,String> names) {

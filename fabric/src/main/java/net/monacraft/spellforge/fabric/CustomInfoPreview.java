@@ -127,6 +127,40 @@ final class CustomInfoPreview {
                         return;
                       }
                       ticks++;
+                      if (ticks == 5) {
+                        var filter = SpellForgeScreen.class.getDeclaredMethod("filteredPalette");
+                        filter.setAccessible(true);
+                        check(
+                            ((List<?>) filter.invoke(editor)).size() == 1,
+                            "palette initially contains owned macro");
+                        receive(
+                            client,
+                            MonaSpellForgeClient.json(
+                                Map.of(
+                                    "appendNames",
+                                    true,
+                                    "customHidden",
+                                    Map.of(instance.toString(), true))));
+                        check(
+                            ((List<?>) filter.invoke(editor)).isEmpty(),
+                            "hidden macro is removed only from palette display");
+                        var field = SpellForgeScreen.class.getDeclaredField("circuit");
+                        field.setAccessible(true);
+                        check(
+                            ((Circuit) field.get(editor)).nodes().size() == 2,
+                            "hiding does not alter embedded circuit nodes");
+                        receive(
+                            client,
+                            MonaSpellForgeClient.json(
+                                Map.of(
+                                    "appendNames",
+                                    true,
+                                    "customHidden",
+                                    Map.of(instance.toString(), false))));
+                        check(
+                            ((List<?>) filter.invoke(editor)).size() == 1,
+                            "restoring makes owned macro visible again");
+                      }
                       if (ticks == 10) {
                         receive(
                             client,

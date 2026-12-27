@@ -116,7 +116,8 @@ public final class SpellForgeScreen extends Screen {
     private EditBox searchBox;
     private final Map<String,String> customNames=new HashMap<>();
     private final Map<String,net.monacraft.spellforge.model.CustomFragmentInfo> customInfo=new HashMap<>();
-    private void acceptCustomInfo(com.google.gson.JsonObject root){if(root.has("customInfo"))for(var e:root.getAsJsonObject("customInfo").entrySet())customInfo.put(e.getKey(),MonaSpellForgeClient.gson().fromJson(e.getValue(),net.monacraft.spellforge.model.CustomFragmentInfo.class));}
+    private final Set<String> hiddenCustom=new HashSet<>();
+    private void acceptCustomInfo(com.google.gson.JsonObject root){if(root.has("customHidden"))for(var e:root.getAsJsonObject("customHidden").entrySet()){if(e.getValue().getAsBoolean())hiddenCustom.add(e.getKey());else hiddenCustom.remove(e.getKey());}if(root.has("customInfo"))for(var e:root.getAsJsonObject("customInfo").entrySet())customInfo.put(e.getKey(),MonaSpellForgeClient.gson().fromJson(e.getValue(),net.monacraft.spellforge.model.CustomFragmentInfo.class));}
 
     private String fragmentName(String id,UUID instance){return customNames.getOrDefault(instance.toString(),FragmentPresentation.get(id).plainName());}
     private PaletteKey paletteKey(OwnedFragment f){return new PaletteKey(f.fragmentId(),f.level(),f.fragmentId().equals("CUSTOM_FRAGMENT")?f.instanceId():null);}
@@ -390,7 +391,7 @@ public final class SpellForgeScreen extends Screen {
         try {
             JsonObject root = JsonParser.parseString(payload).getAsJsonObject();
             if(root.has("appendNames")&&root.get("appendNames").getAsBoolean()){acceptCustomInfo(root);if(root.has("customNames"))for(var e:root.getAsJsonObject("customNames").entrySet())customNames.put(e.getKey(),e.getValue().getAsString());return;}
-            customInfo.clear();acceptCustomInfo(root);customNames.clear();if(root.has("customNames"))for(var e:root.getAsJsonObject("customNames").entrySet())customNames.put(e.getKey(),e.getValue().getAsString());
+            hiddenCustom.clear();customInfo.clear();acceptCustomInfo(root);customNames.clear();if(root.has("customNames"))for(var e:root.getAsJsonObject("customNames").entrySet())customNames.put(e.getKey(),e.getValue().getAsString());
             operatorMode = root.has("operatorMode") && root.get("operatorMode").getAsBoolean();
             EditorPalette data = MonaSpellForgeClient.fromJson(payload, EditorPalette.class);
             palette = data.fragments().stream()
@@ -1591,6 +1592,7 @@ public final class SpellForgeScreen extends Screen {
         String query = searchQuery.trim().toLowerCase(Locale.ROOT);
         Map<PaletteKey, List<OwnedFragment>> groups = new LinkedHashMap<>();
         palette.stream().filter(fragment -> {
+            if(hiddenCustom.contains(fragment.instanceId().toString()))return false;
             FragmentDefinition definition = definition(fragment.fragmentId());
             if (categoryFilter != null && definition.category() != categoryFilter) return false;
             if (query.isEmpty()) return true;

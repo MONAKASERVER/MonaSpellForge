@@ -85,6 +85,15 @@ final class CustomFragmentService implements AutoCloseable {
       s.execute(
           "CREATE TABLE IF NOT EXISTS licenses(template TEXT,player TEXT,PRIMARY"
               + " KEY(template,player))");
+      s.execute(
+          "CREATE INDEX IF NOT EXISTS custom_source ON"
+              + " templates(author,json_extract(json,'$.body.circuitId'),json_extract(json,'$.body.revision'))");
+      s.execute(
+          "CREATE TABLE IF NOT EXISTS custom_visibility(owner TEXT,template TEXT,hidden"
+              + " INTEGER,PRIMARY KEY(owner,template))");
+      s.execute(
+          "CREATE TABLE IF NOT EXISTS custom_revisions(request TEXT PRIMARY KEY,owner TEXT,template"
+              + " TEXT,revision INTEGER,instance TEXT,delivered INTEGER NOT NULL DEFAULT 0)");
     }
   }
 
@@ -536,6 +545,26 @@ final class CustomFragmentService implements AutoCloseable {
     return costCatalog.get(n.fragmentId()).category();
   }
 
+  Map<String, Boolean> hiddenInstances(UUID owner, Set<UUID> instances) {
+    var hidden = new HashSet<UUID>();
+    try (var q =
+        connection.prepareStatement(
+            "SELECT template FROM custom_visibility WHERE owner=? AND hidden=1")) {
+      q.setString(1, owner.toString());
+      try (var r = q.executeQuery()) {
+        while (r.next()) hidden.add(UUID.fromString(r.getString(1)));
+      }
+    } catch (SQLException e) {
+      throw new IllegalStateException(e);
+    }
+    var result = new HashMap<String, Boolean>();
+    for (var instance : instances) {
+      var t = templateFor(instance, owner);
+      if (t != null) result.put(instance.toString(), hidden.contains(t.id()));
+    }
+    return result;
+  }
+
   Map<String, String> names(UUID owner, Set<UUID> instances) {
     Map<String, String> result = new HashMap<>();
     for (UUID id : instances) {
@@ -618,18 +647,270 @@ final class CustomFragmentService implements AutoCloseable {
     return result;
   }
 
+  // All management lookups are author scoped; old issued tokens remain immutable.
+  Template requireAuthor(UUID owner, UUID id, int revision) {
+    Template t = get(id, revision);
+    if (t == null || !t.author().equals(owner))
+      throw new IllegalArgumentException("作成者だけがこの欠片を管理できます");
+    return t;
+  }
+
+  List<Template> managed(UUID owner, int page, boolean hidden, String search) {
+    var result = new ArrayList<Template>();
+    try (var q =
+        connection.prepareStatement(
+            "SELECT t.json FROM templates t LEFT JOIN custom_visibility v ON v.template=t.id AND"
+                + " v.owner=t.author WHERE t.author=? AND t.revision=(SELECT MAX(x.revision) FROM"
+                + " templates x WHERE x.id=t.id) AND COALESCE(v.hidden,0)=? AND"
+                + " instr(lower(json_extract(t.json,'$.name') || ' ' ||"
+                + " json_extract(t.json,'$.description')),lower(?))>0 ORDER BY t.rowid DESC LIMIT 9"
+                + " OFFSET ?")) {
+      q.setString(1, owner.toString());
+      q.setInt(2, hidden ? 1 : 0);
+      q.setString(3, search);
+      q.setInt(4, Math.clamp(page, 0, 100000) * 8);
+      try (var r = q.executeQuery()) {
+        while (r.next()) result.add(gson.fromJson(r.getString(1), Template.class));
+      }
+    } catch (SQLException e) {
+      throw new IllegalStateException(e);
+    }
+    return result;
+  }
+
+  List<Template> history(UUID owner, UUID id, int page) {
+    requireAuthor(owner, id, 1);
+    var result = new ArrayList<Template>();
+    try (var q =
+        connection.prepareStatement(
+            "SELECT json FROM templates WHERE author=? AND id=? ORDER BY revision DESC LIMIT 9"
+                + " OFFSET ?")) {
+      q.setString(1, owner.toString());
+      q.setString(2, id.toString());
+      q.setInt(3, Math.clamp(page, 0, 100000) * 8);
+      try (var r = q.executeQuery()) {
+        while (r.next()) result.add(gson.fromJson(r.getString(1), Template.class));
+      }
+    } catch (SQLException e) {
+      throw new IllegalStateException(e);
+    }
+    return result;
+  }
+
+  void visibility(UUID owner, UUID id, boolean hidden) {
+    requireAuthor(owner, id, 1);
+    try (var q =
+        connection.prepareStatement(
+            "INSERT INTO custom_visibility VALUES(?,?,?) ON CONFLICT(owner,template) DO UPDATE SET"
+                + " hidden=excluded.hidden")) {
+      q.setString(1, owner.toString());
+      q.setString(2, id.toString());
+      q.setInt(3, hidden ? 1 : 0);
+      q.executeUpdate();
+    } catch (SQLException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  int ownedCount(UUID owner, UUID id, int revision) {
+    try (var q =
+        connection.prepareStatement(
+            "SELECT COUNT(*) FROM tokens WHERE owner=? AND template=? AND revision=?")) {
+      q.setString(1, owner.toString());
+      q.setString(2, id.toString());
+      q.setInt(3, revision);
+      try (var r = q.executeQuery()) {
+        return r.next() ? r.getInt(1) : 0;
+      }
+    } catch (SQLException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  int storedCount(UUID owner, UUID id, int revision) {
+    var stored = new HashSet<UUID>();
+    for (var f : database.storedFragments(owner)) stored.add(f.instanceId());
+    int count = 0;
+    try (var q =
+        connection.prepareStatement(
+            "SELECT instance FROM tokens WHERE owner=? AND template=? AND revision=?")) {
+      q.setString(1, owner.toString());
+      q.setString(2, id.toString());
+      q.setInt(3, revision);
+      try (var r = q.executeQuery()) {
+        while (r.next()) if (stored.contains(UUID.fromString(r.getString(1)))) count++;
+      }
+    } catch (SQLException e) {
+      throw new IllegalStateException(e);
+    }
+    return count;
+  }
+
+  Template reviseCompressed(
+      Player player,
+      UUID id,
+      int expectedRevision,
+      Circuit source,
+      String name,
+      String description,
+      UUID request) {
+    UUID owner = player.getUniqueId();
+    requireAuthor(owner, id, 1);
+    // Replay resolves the recorded version before checking the now-incremented head.
+    try (var q =
+        connection.prepareStatement(
+            "SELECT template,revision,instance FROM custom_revisions WHERE request=? AND"
+                + " owner=?")) {
+      q.setString(1, request.toString());
+      q.setString(2, owner.toString());
+      try (var r = q.executeQuery()) {
+        if (r.next()) {
+          if (!r.getString(1).equals(id.toString()))
+            throw new IllegalArgumentException("要求IDが一致しません");
+          Template done = get(id, r.getInt(2));
+          grantVirtual(owner, id, done.revision(), UUID.fromString(r.getString(3)));
+          revisionDelivered(UUID.fromString(r.getString(3)));
+          return done;
+        }
+      }
+    } catch (SQLException e) {
+      throw new IllegalStateException(e);
+    }
+    generation(source);
+    if (!source.ownerId().equals(owner) || !costCompiler.compile(source, player.isOp()).valid())
+      throw new IllegalArgumentException("自分の有効な保存済み回路を指定してください");
+    Template head;
+    try (var q = connection.prepareStatement("SELECT MAX(revision) FROM templates WHERE id=?")) {
+      q.setString(1, id.toString());
+      try (var r = q.executeQuery()) {
+        r.next();
+        head = requireAuthor(owner, id, r.getInt(1));
+      }
+    } catch (SQLException e) {
+      throw new IllegalStateException(e);
+    }
+    if (head.revision() != expectedRevision)
+      throw new IllegalArgumentException("最新版が更新されています。一覧を更新してください");
+    Circuit clean = CompressionRules.clean(source);
+    if (gson.toJson(head.body()).equals(gson.toJson(clean))
+        && head.name().equals(name)
+        && head.description().equals(description))
+      throw new IllegalArgumentException("内容が同じため改版は不要です");
+    boolean opOnly = operatorOnly(source) || !costCompiler.compile(source).valid();
+    Template next =
+        new Template(
+            id,
+            head.revision() + 1,
+            owner,
+            name,
+            description,
+            head.icon(),
+            opOnly ? "PRIVATE" : "AUTHOR_SALE",
+            head.visible(),
+            head.editable(),
+            head.copyable(),
+            1,
+            opOnly,
+            List.of(),
+            clean,
+            player.isOp());
+    UUID instance =
+        UUID.nameUUIDFromBytes(
+            (owner + ":revision:" + request).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    try {
+      connection.setAutoCommit(false);
+      try {
+        put(next);
+        try (var q =
+            connection.prepareStatement(
+                "INSERT INTO custom_revisions(request,owner,template,revision,instance)"
+                    + " VALUES(?,?,?,?,?)")) {
+          q.setString(1, request.toString());
+          q.setString(2, owner.toString());
+          q.setString(3, id.toString());
+          q.setInt(4, next.revision());
+          q.setString(5, instance.toString());
+          q.executeUpdate();
+        }
+        connection.commit();
+      } catch (Exception e) {
+        connection.rollback();
+        throw e;
+      } finally {
+        connection.setAutoCommit(true);
+      }
+    } catch (SQLException e) {
+      throw new IllegalStateException(e);
+    }
+    grantVirtual(owner, id, next.revision(), instance);
+    revisionDelivered(instance);
+    return next;
+  }
+
+  private void revisionDelivered(UUID instance) {
+    try (var q =
+        connection.prepareStatement("UPDATE custom_revisions SET delivered=1 WHERE instance=?")) {
+      q.setString(1, instance.toString());
+      q.executeUpdate();
+    } catch (SQLException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
   Template compress(Player player, Circuit source, String name, String description, UUID request) {
     generation(source);
     if (!source.ownerId().equals(player.getUniqueId()))
       throw new IllegalArgumentException("自分の保存済み回路を選択してください");
     var result = costCompiler.compile(source, player.isOp());
     if (!result.valid()) throw new IllegalArgumentException("回路の検証を通してから圧縮してください");
+    // A fresh UI request must not duplicate an unchanged compression of the same saved source.
+    try (var q =
+        connection.prepareStatement(
+            "SELECT json FROM templates WHERE author=? AND json_extract(json,'$.body.circuitId')=?"
+                + " AND json_extract(json,'$.body.revision')=? ORDER BY rowid DESC")) {
+      q.setString(1, player.getUniqueId().toString());
+      q.setString(2, source.circuitId().toString());
+      q.setLong(3, source.revision());
+      try (var r = q.executeQuery()) {
+        String bodyJson = gson.toJson(CompressionRules.clean(source));
+        while (r.next()) {
+          Template old = gson.fromJson(r.getString(1), Template.class);
+          if (old.name().equals(name)
+              && old.description().equals(description)
+              && gson.toJson(old.body()).equals(bodyJson)) return old;
+        }
+      }
+    } catch (SQLException e) {
+      throw new IllegalStateException(e);
+    }
     UUID id =
         UUID.nameUUIDFromBytes(
             (player.getUniqueId() + ":compress:" + request)
                 .getBytes(java.nio.charset.StandardCharsets.UTF_8));
     Template t = get(id, 1);
     if (t == null) {
+      try (var q =
+          connection.prepareStatement(
+              "SELECT t.json FROM templates t WHERE t.author=? AND"
+                  + " json_extract(t.json,'$.body.circuitId')=? AND EXISTS(SELECT 1 FROM tokens k"
+                  + " WHERE k.template=t.id AND k.instance=t.id) ORDER BY t.revision DESC LIMIT"
+                  + " 1")) {
+        q.setString(1, player.getUniqueId().toString());
+        q.setString(2, source.circuitId().toString());
+        try (var r = q.executeQuery()) {
+          if (r.next()) {
+            Template old = gson.fromJson(r.getString(1), Template.class);
+            throw new IllegalArgumentException(
+                "この回路は既に圧縮済みです。欠片管理 → 「"
+                    + old.name()
+                    + "」 → 新版を作成 を使ってください（ID "
+                    + old.id().toString().substring(0, 8)
+                    + "）");
+          }
+        }
+      } catch (SQLException e) {
+        throw new IllegalStateException(e);
+      }
       t =
           new Template(
               id,
@@ -681,6 +962,23 @@ final class CustomFragmentService implements AutoCloseable {
   }
 
   void recoverCompressions(UUID owner) {
+    try (var q =
+        connection.prepareStatement(
+            "SELECT template,revision,instance FROM custom_revisions WHERE owner=? AND delivered=0"
+                + " LIMIT 256")) {
+      q.setString(1, owner.toString());
+      var pending = new ArrayList<String[]>();
+      try (var r = q.executeQuery()) {
+        while (r.next()) pending.add(new String[] {r.getString(1), r.getString(2), r.getString(3)});
+      }
+      for (var row : pending) {
+        grantVirtual(
+            owner, UUID.fromString(row[0]), Integer.parseInt(row[1]), UUID.fromString(row[2]));
+        revisionDelivered(UUID.fromString(row[2]));
+      }
+    } catch (SQLException e) {
+      throw new IllegalStateException(e);
+    }
     // Compression tokens use the template UUID; paid purchase tokens use their order UUID.
     try (var q =
         connection.prepareStatement(

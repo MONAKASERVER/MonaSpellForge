@@ -18,6 +18,9 @@ final class WorkshopPreview {
                   int ticks, mutations;
                   ForgeWorkshopScreen screen;
                   Frame pending;
+                  final String projectId = "17372c80-1181-4052-a552-000000000045";
+                  JsonObject lastQuery = new JsonObject();
+                  boolean archived;
 
                   void click(Minecraft c, String label) {
                     var b =
@@ -53,6 +56,8 @@ final class WorkshopPreview {
                     d.addProperty("proceeds", "1400.00");
                     d.addProperty("message", "");
                     d.addProperty("page", 0);
+                    d.addProperty("management", true);
+                    d.addProperty("templateHasNext", false);
                     for (String key :
                         List.of("recipes", "circuits", "templates", "listings", "orders"))
                       d.add(key, new JsonArray());
@@ -66,8 +71,16 @@ final class WorkshopPreview {
                     }
                     for (String key : List.of("circuits", "templates", "listings")) {
                       JsonObject j = new JsonObject();
-                      j.addProperty("id", UUID.randomUUID().toString());
-                      j.addProperty("revision", 1);
+                      j.addProperty(
+                          "id", key.equals("templates") ? projectId : UUID.randomUUID().toString());
+                      j.addProperty("revision", key.equals("templates") ? 2 : 1);
+                      j.addProperty("stored", 1);
+                      j.addProperty("owned", 2);
+                      j.addProperty("listingId", "");
+                      j.addProperty("listingPrice", "");
+                      j.addProperty("source", UUID.randomUUID().toString());
+                      j.addProperty("sourceRevision", 51);
+                      j.addProperty("updated", 1798380000000L);
                       j.addProperty("name", "神鳴追尾弾");
                       j.addProperty("description", "前方へ追尾する雷弾。命中時に雷の追加効果。");
                       j.addProperty("author", "魔術研究家");
@@ -81,6 +94,16 @@ final class WorkshopPreview {
                       j.addProperty("mine", false);
                       d.getAsJsonArray(key).add(j);
                     }
+                    if (lastQuery.has("project")
+                        && !lastQuery.get("project").getAsString().isBlank()) {
+                      var old = d.getAsJsonArray("templates").get(0).getAsJsonObject().deepCopy();
+                      old.addProperty("revision", 1);
+                      old.addProperty("description", "初版。既存の購入者はこの内容を維持。");
+                      d.getAsJsonArray("templates").add(old);
+                    }
+                    if (lastQuery.has("action")
+                        && lastQuery.get("action").getAsString().equals("revise"))
+                      d.addProperty("message", "保存しました: 神鳴追尾弾 v3（旧版は維持）");
                     return d;
                   }
 
@@ -100,6 +123,16 @@ final class WorkshopPreview {
                       if (pending != null) {
                         var f = pending;
                         pending = null;
+                        lastQuery = JsonParser.parseString(f.payload()).getAsJsonObject();
+                        if (lastQuery.has("action")
+                            && lastQuery.get("action").getAsString().equals("revise")) {
+                          check(
+                              lastQuery.get("target").getAsString().equals(projectId),
+                              "revision retains project UUID");
+                          check(
+                              lastQuery.get("headRevision").getAsInt() == 2,
+                              "revision uses expected latest version");
+                        }
                         screen.accept(
                             new Frame(
                                 Type.WORKSHOP_DATA,
@@ -109,62 +142,82 @@ final class WorkshopPreview {
                                 0,
                                 fixture().toString()));
                       }
-                      if (ticks == 15) {
-                        click(c, "はじめての炎弾");
+                      if (ticks == 15) click(c, "欠片管理");
+                      if (ticks == 20) click(c, "神鳴追尾弾");
+                      if (ticks == 25) shot(c, "alpha45-manager.png");
+                      if (ticks == 30) click(c, "版履歴");
+                      if (ticks == 35) {
                         check(
-                            c.screen.children().stream()
-                                .filter(Button.class::isInstance)
-                                .map(Button.class::cast)
-                                .anyMatch(b -> b.getMessage().getString().equals("作成") && b.active),
-                            "template selection enables create");
-                      }
-                      if (ticks == 25) shot(c, "alpha41-templates.png");
-                      if (ticks == 30) click(c, "回路を圧縮");
-                      if (ticks == 35) click(c, "神鳴追尾弾");
-                      if (ticks == 45) shot(c, "alpha41-compress.png");
-                      if (ticks == 50) {
-                        click(c, "圧縮");
+                            lastQuery.get("project").getAsString().equals(projectId),
+                            "history requests selected project");
                         check(
-                            c.screen instanceof ConfirmScreen,
-                            "compression requires explicit confirmation");
+                            screen.children().stream()
+                                    .filter(Button.class::isInstance)
+                                    .map(Button.class::cast)
+                                    .filter(b -> b.getMessage().getString().contains("神鳴追尾弾 v"))
+                                    .count()
+                                == 2,
+                            "history has separately selectable versions");
+                        click(c, "神鳴追尾弾 v1");
                       }
-                      if (ticks == 55) {
-                        click(c, "Yes");
-                        check(mutations == 1, "confirmed compression sends one action");
+                      if (ticks == 40) shot(c, "alpha45-history.png");
+                      if (ticks == 45) click(c, "新版を作成");
+                      if (ticks == 50) click(c, "神鳴追尾弾");
+                      if (ticks == 55) shot(c, "alpha45-revise.png");
+                      if (ticks == 60) {
+                        click(c, "新版を保存");
+                        check(c.screen instanceof ConfirmScreen, "revision needs confirmation");
                       }
-                      if (ticks == 65) click(c, "自分の出品");
-                      if (ticks == 70) click(c, "神鳴追尾弾");
-                      if (ticks == 80) shot(c, "alpha41-sell.png");
-                      if (ticks == 85) click(c, "販売ショップ");
-                      if (ticks == 90) click(c, "神鳴追尾弾");
-                      if (ticks == 100) shot(c, "alpha41-shop.png");
-                      if (ticks == 105) {
-                        click(c, "購入 / 取消");
-                        check(
-                            c.screen instanceof ConfirmScreen,
-                            "purchase confirmation shows price and author");
+                      if (ticks == 65) click(c, "Yes");
+                      if (ticks == 70) {
+                        check(mutations == 1, "one confirmed revision sends one mutation");
+                        click(c, "神鳴追尾弾");
                       }
-                      if (ticks == 110) {
-                        click(c, "No");
-                        check(mutations == 1, "cancelled purchase sends no debit action");
-                      }
-                      if (ticks == 115) {
+                      if (ticks == 75) {
                         screen.resize(426, 240);
-                        check(
+                        var widgets =
                             screen.children().stream()
                                 .filter(AbstractWidget.class::isInstance)
                                 .map(AbstractWidget.class::cast)
+                                .toList();
+                        check(
+                            widgets.stream()
                                 .allMatch(b ->
                                     b.getY() >= 0
                                         && b.getY() + b.getHeight() <= 240
                                         && b.getX() >= 0
                                         && b.getX() + b.getWidth() <= 426),
-                            "all widgets fit compact GUI");
+                            "compact manager widgets fit");
+                        for (int i = 0; i < widgets.size(); i++)
+                          for (int j = i + 1; j < widgets.size(); j++) {
+                            var a = widgets.get(i);
+                            var b2 = widgets.get(j);
+                            check(
+                                !(a.getX() < b2.getX() + b2.getWidth()
+                                    && a.getX() + a.getWidth() > b2.getX()
+                                    && a.getY() < b2.getY() + b2.getHeight()
+                                    && a.getY() + a.getHeight() > b2.getY()),
+                                "compact manager widgets do not overlap");
+                          }
                       }
-                      if (ticks == 125) shot(c, "alpha41-shop-compact.png");
-                      if (ticks == 135) {
+                      if (ticks == 80) shot(c, "alpha45-manager-compact.png");
+                      if (ticks == 85) click(c, "非表示");
+                      if (ticks == 90) {
+                        check(c.screen instanceof ConfirmScreen, "archive requires confirmation");
+                        click(c, "No");
+                        check(mutations == 1, "cancelled archive sends no mutation");
+                      }
+                      if (ticks == 95) {
+                        click(c, "非表示一覧");
+                      }
+                      if (ticks == 100) {
+                        check(
+                            lastQuery.get("hidden").getAsBoolean(),
+                            "hidden entries can be requested and restored");
+                      }
+                      if (ticks == 105) {
                         org.slf4j.LoggerFactory.getLogger("MonaSpellForge")
-                            .info("WORKSHOP_UI_COMPLETE");
+                            .info("WORKSHOP_UI_COMPLETE alpha45");
                         c.stop();
                       }
                     } catch (Exception e) {

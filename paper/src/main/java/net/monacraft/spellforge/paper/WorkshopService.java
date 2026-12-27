@@ -98,7 +98,7 @@ final class WorkshopService implements AutoCloseable {
     String action = text(q, "action");
     UUID owner = p.getUniqueId();
     switch (action) {
-      case "compress" -> {
+      case "compress", "revise" -> {
         Circuit c =
             circuits
                 .getCircuit(uuid(q, "id"))
@@ -106,9 +106,24 @@ final class WorkshopService implements AutoCloseable {
                 .orElseThrow(() -> new IllegalArgumentException("自分の保存済み回路を選んでください"));
         if (c.revision() != q.get("revision").getAsLong())
           throw new IllegalArgumentException("回路が更新されています。一覧を更新してください");
+        String name = limited(q, "name", 48), description = limited(q, "description", 160);
+        if (name.isBlank()) throw new IllegalArgumentException("欠片名を入力してください");
         var t =
-            custom.compress(p, c, limited(q, "name", 48), limited(q, "description", 160), request);
-        return "圧縮しました: " + t.name() + "（欠片保管庫へ格納）";
+            action.equals("revise")
+                ? custom.reviseCompressed(
+                    p,
+                    uuid(q, "target"),
+                    q.get("headRevision").getAsInt(),
+                    c,
+                    name,
+                    description,
+                    request)
+                : custom.compress(p, c, name, description, request);
+        return "保存しました: " + t.name() + " v" + t.revision() + "（旧版は維持・新版は保管庫へ格納）";
+      }
+      case "archive", "restore" -> {
+        custom.visibility(owner, uuid(q, "id"), action.equals("archive"));
+        return action.equals("archive") ? "一覧から非表示にしました。発動・配布済み欠片・出品には影響しません" : "一覧に戻しました";
       }
       case "list" -> {
         market.list(
@@ -136,8 +151,17 @@ final class WorkshopService implements AutoCloseable {
   }
 
   JsonObject snapshot(Player p, int requestedPage, String message) {
+    return snapshot(p, requestedPage, message, new JsonObject());
+  }
+
+  JsonObject snapshot(Player p, int requestedPage, String message, JsonObject query) {
     int page = Math.clamp(requestedPage, 0, 100000);
     UUID owner = p.getUniqueId();
+    int view = query.has("view") ? Math.clamp(query.get("view").getAsInt(), 0, 4) : -1;
+    if (text(query, "action").equals("revise") && message.startsWith("保存しました:")) {
+      view = 2;
+      page = 0;
+    }
     try {
       custom.recoverCompressions(owner);
       market.recover(owner);
@@ -159,7 +183,10 @@ final class WorkshopService implements AutoCloseable {
     }
     data.add("recipes", recipes);
     JsonArray sources = new JsonArray();
-    for (var c : circuits.getCircuits(owner).stream().skip((long) page * 8).limit(8).toList()) {
+    for (var c :
+        (view == -1 || view == 1
+            ? circuits.getCircuits(owner).stream().skip((long) page * 8).limit(8).toList()
+            : List.<Circuit>of())) {
       JsonObject x = new JsonObject();
       x.addProperty("id", c.circuitId().toString());
       x.addProperty("name", c.name());
@@ -185,15 +212,37 @@ final class WorkshopService implements AutoCloseable {
     }
     data.add("circuits", sources);
     JsonArray templates = new JsonArray();
-    for (var t : custom.authored(owner, page)) {
+    boolean hidden = query.has("hidden") && query.get("hidden").getAsBoolean();
+    String project = text(query, "project"), search = text(query, "search");
+    if (search.length() > 48) search = search.substring(0, 48);
+    var managed =
+        view != -1 && view != 2
+            ? List.<CustomFragmentService.Template>of()
+            : project.isBlank()
+                ? custom.managed(owner, page, hidden, search)
+                : custom.history(owner, UUID.fromString(project), page);
+    data.addProperty("management", true);
+    data.addProperty("templateHasNext", managed.size() > 8);
+    data.addProperty("project", project);
+    data.addProperty("hidden", hidden);
+    for (var t : managed.stream().limit(8).toList()) {
       JsonObject x = metadata(t);
       x.addProperty("sellable", custom.saleReason(t).isBlank());
-      x.addProperty("saleReason",custom.saleReason(t));
+      x.addProperty("saleReason", custom.saleReason(t));
+      x.addProperty("owned", custom.ownedCount(owner, t.id(), t.revision()));
+      x.addProperty("stored", custom.storedCount(owner, t.id(), t.revision()));
+      var listing = market.active(t.id(), t.revision());
+      x.addProperty("listingId", listing == null ? "" : listing.id().toString());
+      x.addProperty("listingPrice", listing == null ? "" : FragmentMarket.amount(listing.cents()));
+      x.addProperty("source", t.body().circuitId().toString());
+      x.addProperty("sourceRevision", t.body().revision());
+      x.addProperty("updated", t.body().updatedAt().toEpochMilli());
       templates.add(x);
     }
     data.add("templates", templates);
     JsonArray listings = new JsonArray();
-    for (var l : market.listings(page)) {
+    for (var l :
+        view == -1 || view == 3 ? market.listings(page) : List.<FragmentMarket.Listing>of()) {
       var t = custom.get(l.template(), l.revision());
       if (t == null) continue;
       JsonObject x = metadata(t);
@@ -205,13 +254,14 @@ final class WorkshopService implements AutoCloseable {
     }
     data.add("listings", listings);
     JsonArray orders = new JsonArray();
-    for (var o : market.orders(owner)) {
+    for (var o : view == -1 || view == 4 ? market.orders(owner) : List.<FragmentMarket.Order>of()) {
       JsonObject x = new JsonObject();
       x.addProperty("id", o.id().toString());
       x.addProperty("state", state(o.state()));
       orders.add(x);
     }
-    for (var payout : market.payouts(owner)) {
+    for (var payout :
+        view == -1 || view == 4 ? market.payouts(owner) : List.<FragmentMarket.Payout>of()) {
       JsonObject x = new JsonObject();
       x.addProperty("id", payout.id().toString());
       x.addProperty(

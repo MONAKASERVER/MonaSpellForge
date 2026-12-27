@@ -15,6 +15,9 @@ final class ForgeWorkshopScreen extends Screen {
   private JsonObject data = new JsonObject();
   private int tab, page, offset;
   private String selected = "", name = "", description = "", price = "100", status = "読み込み中…";
+  private String project = "", revisionTarget = "", revisionName = "", search = "";
+  private int headRevision;
+  private boolean hidden;
   private UUID pending;
   private long deadline;
   private boolean sent, uncertain, pendingMutation;
@@ -47,7 +50,7 @@ final class ForgeWorkshopScreen extends Screen {
   }
 
   private int rows() {
-    return Math.clamp((h() - 204) / 24, 1, 4);
+    return Math.clamp((h() - (tab == 2 ? 258 : 204)) / 24, 1, 4);
   }
 
   private int capacity() {
@@ -72,8 +75,22 @@ final class ForgeWorkshopScreen extends Screen {
 
   private JsonObject chosen() {
     for (var e : entries())
-      if (text(e.getAsJsonObject(), "id").equals(selected)) return e.getAsJsonObject();
+      if (entryKey(e.getAsJsonObject()).equals(selected)) return e.getAsJsonObject();
     return null;
+  }
+
+  private String entryKey(JsonObject e) {
+    return text(e, "id") + (tab == 2 ? ":" + text(e, "revision") : "");
+  }
+
+  private boolean manager() {
+    return data.has("management") && data.get("management").getAsBoolean();
+  }
+
+  private void managementRefresh() {
+    page = offset = 0;
+    selected = "";
+    refresh();
   }
 
   private static String text(JsonObject q, String k) {
@@ -83,7 +100,7 @@ final class ForgeWorkshopScreen extends Screen {
   @Override
   protected void init() {
     int x = x(), y = y(), w = w(), h = h();
-    String[] tabs = {"入門テンプレ", "回路を圧縮", "自分の出品", "販売ショップ", "取引履歴"};
+    String[] tabs = {"入門テンプレ", "回路を圧縮", "欠片管理", "販売ショップ", "取引履歴"};
     for (int i = 0; i < 5; i++) {
       final int t = i;
       button(
@@ -93,6 +110,8 @@ final class ForgeWorkshopScreen extends Screen {
                   (w - 24) / 5,
                   () -> {
                     tab = t;
+                    revisionTarget="";
+                    project = "";
                     page = offset = 0;
                     selected = "";
                     rebuildWidgets();
@@ -105,10 +124,11 @@ final class ForgeWorkshopScreen extends Screen {
     int cw = (w - 20) / columns();
     for (int i = 0; i < capacity() && offset + i < a.size(); i++) {
       var e = a.get(offset + i).getAsJsonObject();
-      String id = text(e, "id");
+      String id = entryKey(e);
       String label =
           (id.equals(selected) ? "▶ " : "")
               + (tab == 4 ? text(e, "state") : text(e, "name"))
+              + (tab == 2 ? " v" + text(e, "revision") + " · " + text(e, "id").substring(0, 8) : "")
               + (tab == 3 ? " / " + text(e, "price") + " MONA" : "");
       var b =
           button(
@@ -118,7 +138,7 @@ final class ForgeWorkshopScreen extends Screen {
               cw - 4,
               () -> {
                 selected = id;
-                if (tab == 1) {
+                if (tab == 1 && revisionTarget.isBlank()) {
                   name = text(e, "name");
                   if (name.length() > 48) name = name.substring(0, 48);
                 }
@@ -131,7 +151,26 @@ final class ForgeWorkshopScreen extends Screen {
                   (tab == 4
                           ? text(e, "id") + "\n" + text(e, "state")
                           : text(e, "name") + "\n" + text(e, "description"))
-                      + (tab == 0 ? "\n必要: " + text(e, "needs") : ""))));
+                      + (tab == 0 ? "\n必要: " + text(e, "needs") : "")
+                      + (tab == 2
+                          ? "\n欠片ID: "
+                              + text(e, "id")
+                              + "\n版: v"
+                              + text(e, "revision")
+                              + "\n圧縮元: "
+                              + text(e, "source")
+                              + " rev."
+                              + text(e, "sourceRevision")
+                              + "\n圧縮元更新: "
+                              + (e.has("updated")
+                                  ? java.time.Instant.ofEpochMilli(e.get("updated").getAsLong())
+                                      .atZone(java.time.ZoneId.systemDefault())
+                                      .toLocalDateTime()
+                                  : "未取得")
+                              + "\n発行済み使用権: "
+                              + text(e, "owned")
+                              + "（保管・装着済みを含む登録数）"
+                          : ""))));
     }
     int dy = details();
     var e = chosen();
@@ -146,8 +185,88 @@ final class ForgeWorkshopScreen extends Screen {
           "説明",
           v -> description = v);
     }
-    if (tab == 2)
-      edit(x + 10, dy + 47, Math.min(180, w - 24), price, 14, "価格（MONA）", v -> price = v);
+    if (tab == 2) {
+      edit(x + 10, dy + 43, Math.min(110, w / 3), price, 14, "価格（MONA）", v -> price = v);
+      int controlX = x + 14 + Math.min(110, w / 3),
+          controlW = Math.max(30, (w - (controlX - x) - 14) / 3);
+      button(
+                  project.isBlank() ? "版履歴" : "一覧へ",
+                  controlX,
+                  dy + 43,
+                  controlW,
+                  () -> {
+                    if (project.isBlank() && e != null) {
+                      project = text(e, "id");
+                      headRevision = e.get("revision").getAsInt();
+                    } else project = "";
+                    managementRefresh();
+                  })
+              .active =
+          pending == null && manager() && (!project.isBlank() || e != null);
+      button(
+                  "新版を作成",
+                  controlX + controlW + 2,
+                  dy + 43,
+                  controlW,
+                  () -> {
+                    revisionTarget = text(e, "id");
+                    revisionName = text(e, "name");
+                    if (project.isBlank()) headRevision = e.get("revision").getAsInt();
+                    project = "";
+                    name = revisionName;
+                    description = text(e, "description");
+                    tab = 1;
+                    page = offset = 0;
+                    selected = "";
+                    refresh();
+                  })
+              .active =
+          pending == null && manager() && e != null && !uncertain;
+      button(
+                  hidden ? "一覧に戻す" : "非表示",
+                  controlX + 2 * (controlW + 2),
+                  dy + 43,
+                  controlW - 4,
+                  () -> {
+                    JsonObject q = new JsonObject();
+                    q.addProperty("id", text(e, "id"));
+                    confirm(
+                        "一覧表示だけを変更します。配布済み欠片・出品は維持されます。",
+                        () -> action(hidden ? "restore" : "archive", q));
+                  })
+              .active =
+          pending == null && manager() && e != null && !uncertain;
+      edit(x + 10, dy + 66, (w - 28) / 2, search, 48, "名前・説明で検索", v -> search = v);
+      button("検索", x + 14 + (w - 28) / 2, dy + 66, (w - 28) / 4, () -> managementRefresh()).active =
+          pending == null && manager();
+      button(
+                  hidden ? "通常一覧" : "非表示一覧",
+                  x + 18 + (w - 28) * 3 / 4,
+                  dy + 66,
+                  (w - 28) / 4 - 4,
+                  () -> {
+                    hidden = !hidden;
+                    project = "";
+                    managementRefresh();
+                  })
+              .active =
+          pending == null && manager();
+    }
+    if (tab == 1 && !revisionTarget.isBlank())
+      button(
+                  "改版を中止",
+                  x + w - 110,
+                  y + 8,
+                  100,
+                  () -> {
+                    revisionTarget = "";
+                    tab = 2;
+                    project = "";
+                    managementRefresh();
+                  })
+              .active =
+          pending == null;
+
     int fy = y + h - 48;
     int bw = Math.max(34, (w - 32) / 5);
     button(
@@ -183,10 +302,18 @@ final class ForgeWorkshopScreen extends Screen {
                   }
                 })
             .active =
-        pending == null && entries().size() > 0;
+        pending == null
+            && (tab == 2 && data.has("templateHasNext")
+                ? offset + capacity() < entries().size()
+                    || data.get("templateHasNext").getAsBoolean()
+                : entries().size() > 0);
     button("更新", x + 18 + bw * 2, fy, bw, this::refresh).active = pending == null;
     button(
-                tab == 3 ? "購入 / 取消" : tab == 2 ? "出品" : tab == 1 ? "圧縮" : "作成",
+                tab == 3
+                    ? "購入 / 取消"
+                    : tab == 2
+                        ? (e != null && !text(e, "listingId").isBlank() ? "出品取消" : "出品")
+                        : tab == 1 ? (revisionTarget.isBlank() ? "新規圧縮" : "新版を保存") : "作成",
                 x + 22 + bw * 3,
                 fy,
                 bw,
@@ -197,7 +324,7 @@ final class ForgeWorkshopScreen extends Screen {
             && tab != 4
             && e != null
             && (tab != 1 || text(e, "error").isEmpty())
-            && (tab != 2 || e.get("sellable").getAsBoolean());
+            && (tab != 2 || e.get("sellable").getAsBoolean() || !text(e, "listingId").isBlank());
     button("戻る", x + 26 + bw * 4, fy, bw, this::onClose).active = pending == null;
     if (tab == 3)
       button(
@@ -252,15 +379,29 @@ final class ForgeWorkshopScreen extends Screen {
     var e = chosen();
     if (e == null) return;
     JsonObject q = new JsonObject();
-    q.addProperty("id", selected);
+    q.addProperty("id", text(e, "id"));
     if (e.has("revision")) q.add("revision", e.get("revision"));
     if (tab == 0) action("template", q);
     else if (tab == 1) {
       q.addProperty("name", name);
       q.addProperty("description", description);
       confirm(
-          "「" + name + "」を圧縮します。内部25ノードまで・入れ子不可・魔力35%削減。元の回路は残ります。", () -> action("compress", q));
+          revisionTarget.isBlank()
+              ? "「" + name + "」を新しい欠片IDで圧縮します。同じ欠片の更新は管理画面の『新版を作成』を使ってください。"
+              : "「" + revisionName + "」のv" + (headRevision + 1) + "を保存します。旧版・既存配布品・旧版の出品は変更しません。",
+          () -> {
+            if (!revisionTarget.isBlank()) {
+              q.addProperty("target", revisionTarget);
+              q.addProperty("headRevision", headRevision);
+            }
+            action(revisionTarget.isBlank() ? "compress" : "revise", q);
+          });
     } else if (tab == 2) {
+      if (!text(e, "listingId").isBlank()) {
+        q.addProperty("id", text(e, "listingId"));
+        confirm("v" + text(e, "revision") + "の出品を取り下げますか？", () -> action("cancel", q));
+        return;
+      }
       q.addProperty("price", price);
       confirm(
           "「" + text(e, "name") + "」を " + price + " MONAで出品しますか？購入者への再配布は禁止されます。",
@@ -287,6 +428,10 @@ final class ForgeWorkshopScreen extends Screen {
   private void send(SpellForgeProtocol.Type type, JsonObject q) {
     if (pending != null) return;
     q.addProperty("page", page);
+    q.addProperty("view", tab);
+    q.addProperty("project", project);
+    q.addProperty("hidden", hidden);
+    q.addProperty("search", search);
     pendingMutation = type == SpellForgeProtocol.Type.WORKSHOP_ACTION;
     pending = UUID.randomUUID();
     deadline = System.currentTimeMillis() + 15000;
@@ -307,8 +452,19 @@ final class ForgeWorkshopScreen extends Screen {
     pending = null;
     if (frame.type() == SpellForgeProtocol.Type.WORKSHOP_DATA) {
       data = JsonParser.parseString(frame.payload()).getAsJsonObject();
+      if (pendingMutation
+          && !revisionTarget.isBlank()
+          && text(data, "message").startsWith("保存しました:")) {
+        revisionTarget = "";
+        tab = 2;
+        project = "";
+        page = offset = 0;
+        selected = "";
+      }
       status = text(data, "message");
-      if (status.isBlank()) status = "購入品は欠片保管庫から回路へ配置できます。転売・再圧縮は不可。";
+      if (tab == 2 && !manager()) status = "管理画面はサーバー側alpha.45以降への更新が必要です";
+      if (status.isBlank())
+        status = tab == 2 ? "新版を作成 → 保存済み回路を選択。版履歴から旧版も確認できます。" : "購入品は欠片保管庫から回路へ配置できます。転売・再圧縮は不可。";
       if (uncertain) status = "取引結果が未確認です。再購入せず履歴と運営に確認してください。";
     } else status = "操作できません: " + frame.payload();
     rebuildWidgets();
@@ -335,7 +491,16 @@ final class ForgeWorkshopScreen extends Screen {
     int x = x(), y = y(), w = w(), h = h();
     g.fill(0, 0, width, height, ForgeTheme.BACKDROP);
     ForgeTheme.panel(g, x, y, w, h);
-    line(g, "欠片工房 / " + (page + 1) + "ページ", x + 12, y + 12, w - 24, ForgeTheme.ACCENT);
+    line(
+        g,
+        "欠片工房 / "
+            + (page + 1)
+            + "ページ"
+            + (tab == 1 && !revisionTarget.isBlank() ? " · 「" + revisionName + "」の更新元回路を選択" : ""),
+        x + 12,
+        y + 12,
+        tab == 1 && !revisionTarget.isBlank() ? w - 132 : w - 24,
+        ForgeTheme.ACCENT);
     var e = chosen();
     int dy = details();
     if (e != null) {
@@ -352,13 +517,32 @@ final class ForgeWorkshopScreen extends Screen {
                       + " → "
                       + text(e, "compressedMana");
       line(g, info, x + 12, dy + 3, w - 24, ForgeTheme.TEXT);
+      if (tab == 2)
+        line(
+            g,
+            "版: v"
+                + text(e, "revision")
+                + " / 保管数: "
+                + text(e, "stored")
+                + " / "
+                + (text(e, "listingId").isBlank()
+                    ? "未出品"
+                    : "出品中 " + text(e, "listingPrice") + " MONA"),
+            x + 12,
+            dy + 31,
+            w - 24,
+            ForgeTheme.ACCENT);
       line(
           g,
           tab == 4
               ? text(e, "state")
               : tab == 0
                   ? "必要: " + text(e, "needs")
-                  : tab == 1 ? text(e, "error") : tab==2&&!text(e,"saleReason").isEmpty()?text(e,"saleReason"):text(e,"description"),
+                  : tab == 1
+                      ? text(e, "error")
+                      : tab == 2 && !text(e, "saleReason").isEmpty()
+                          ? text(e, "saleReason")
+                          : text(e, "description"),
           x + 12,
           dy + 17,
           w - 24,
