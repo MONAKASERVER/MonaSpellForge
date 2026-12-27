@@ -1,5 +1,7 @@
 # MonaSpellForge
 
+Paper alpha.43は装備の個人共通実行負荷の既定値を200から512へ修正し、通常検証に通る204等の回路が単発でも発射できない問題を解消します。合算上限・全体上限2048は維持し、拒否時には必要量と残量を表示します。Modはalpha.42のままで対応し、Mainの更新・再起動が必要です。[原因と検証](docs/equipment-budget-alpha43-ja.md)。
+
 alpha.42は欠片工房を開く際に現在の接続先へ対応確認を行います。Hub等の古い判定が残り、更新済みMainでも「alpha.41以降への更新が必要」と表示される経路を修正します。Modだけの更新で、Paperはalpha.41のまま・Main再起動不要です。[修正内容と検証](docs/workshop-discovery-alpha42-ja.md)。
 
 alpha.41はMod工房に入門テンプレート3種、回路のカスタム欠片への圧縮、MONAでのプレイヤー間販売を追加します。内部は25ノードまで・入れ子禁止、魔力は35%削減（500→325）。購入品は購入者専用で転売・複製・再圧縮を禁止します。Fabric／NeoForge／Forge共通です。**Paperもalpha.41へ更新して再起動する必要があります。** [使い方・決済・移行・検証](docs/workshop-market-alpha41-ja.md)。

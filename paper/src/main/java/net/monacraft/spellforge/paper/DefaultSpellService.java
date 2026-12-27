@@ -167,7 +167,7 @@ final class DefaultSpellService implements SpellService {
             armamentShiftCooldown.put(player.getUniqueId(), now + cdMs);
         }
         if (!player.isOp() && !budgets.canStart(spell.runtimeCost())) return reject("SERVER_BUDGET", "サーバー保護のため現在は発動できません");
-        if(equipmentContext!=null&&!budgets.equipment(player,spell.runtimeCost()))return reject("EQUIPMENT_BUDGET","装備全体の共通実行負荷に達しました");
+        if(equipmentContext!=null&&!budgets.equipment(player,spell.runtimeCost()))return reject("EQUIPMENT_BUDGET",budgets.equipmentRejection(player,spell.runtimeCost()));
         double effectiveManaCost = spell.manaCost() * (equipmentContext==null?focusMultiplier:equipmentContext.manaMultiplier()) * expansion.manaMultiplier(player);
         CircuitNode coreLinkNode = node(spell, "CORE_LINK");
         if (coreLinkNode != null) {

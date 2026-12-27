@@ -57,7 +57,7 @@ public final class MonaSpellForgePlugin extends JavaPlugin {
             ArcCoreService arcCores = new ArcCoreService(this, database, arcRuntime, mana);
             McMmoExperienceGuard mcMmoExperience = new McMmoExperienceGuard(this);
             mcMmoExperience.register();
-            spells = new DefaultSpellService(this,database,compiler,mana,new TickBudgetManager(getConfig().getDouble("runtime.minimum-tps",17),getConfig().getInt("runtime.max-runtime-cost",512),getConfig().getInt("equipment.shared-load.player-per-tick",200),getConfig().getInt("equipment.shared-load.server-per-tick",2048)),arcCores,mcMmoExperience);
+            spells = new DefaultSpellService(this,database,compiler,mana,new TickBudgetManager(getConfig().getDouble("runtime.minimum-tps",17),getConfig().getInt("runtime.max-runtime-cost",512),getConfig().getInt("equipment.shared-load.player-per-tick",EquipmentActivationBudget.DEFAULT_PLAYER_LIMIT),getConfig().getInt("equipment.shared-load.server-per-tick",EquipmentActivationBudget.DEFAULT_SERVER_LIMIT)),arcCores,mcMmoExperience);
             spells.setAppraisal(customFragments::appraise);
             editor = new EditorGui(fragments,circuits,embedding,spells,database);
             UpgradeService upgrades = new UpgradeService(this,fragments,database);

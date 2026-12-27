@@ -91,10 +91,11 @@ expansion:
   maximum-global: 32
 
 # All equipment casts, chains and resonances share these cumulative limits.
+# Default player limit permits one normally valid circuit (up to 512).
 # OP bypasses the circuit load limit; placement/projectile lifetime caps still apply.
 equipment:
   shared-load:
-    player-per-tick: 200
+    player-per-tick: 512
     server-per-tick: 2048
 
 # Bedrock native forms via optional Floodgate; Java and the legacy chest UI remain available.
