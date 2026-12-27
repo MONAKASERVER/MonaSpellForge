@@ -78,7 +78,8 @@ final class ForgeLibraryScreen extends Screen {
         button(deleteArmed != null ? "もう一度押して削除" : "魔術を削除", layout().action(2), this::delete).active = summary() != null;
         if (wide()) button("VS Code連携", layout().action(3), this::developer);
     }
-    private void openWorkshop(int tab){if(!MonaSpellForgeClient.workshopAvailable){status="サーバー側のalpha.41以降への更新が必要です";return;}minecraft.setScreen(new ForgeWorkshopScreen(this,token,tab));}
+    private void openWorkshop(int tab){MonaSpellForgeClient.requestWorkshop(this,token,tab);}
+    void workshopStatus(String message){status=message;}
     private Button button(String text, ForgeLibraryLayout.Rect rect, Runnable action) {
         Button result = addRenderableWidget(Button.builder(Component.literal(ForgeTheme.fit(font, text, rect.width() - 8)), b -> action.run())
                 .bounds(rect.x(), rect.y(), rect.width(), rect.height()).build());
