@@ -258,7 +258,7 @@ final class EditorGui implements Listener {
         if (event.isShiftClick() && event.isLeftClick()) {
             boolean active = circuits.getActiveCircuit(player.getUniqueId())
                     .map(value -> value.circuitId().equals(circuit.circuitId())).orElse(false);
-            if (circuits.setActive(circuit.circuitId(), player.getUniqueId(), !active)) {
+            if (circuits instanceof DefaultCircuitService service ? service.setActive(circuit.circuitId(),player.getUniqueId(),!active,player.isOp()) : circuits.setActive(circuit.circuitId(), player.getUniqueId(), !active)) {
                 spells.cancel(player.getUniqueId());
                 player.sendMessage(Component.text("「" + circuit.name() + "」を" + (active ? "無効化" : "有効化") + "しました",
                         active ? NamedTextColor.YELLOW : NamedTextColor.GREEN));

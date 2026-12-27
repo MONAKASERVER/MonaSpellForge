@@ -31,6 +31,7 @@ public final class MonaSpellForgeClient implements ClientModInitializer {
     private static boolean hudVisible = true;
     private static long lastWorkbenchToggle;
     private static volatile String sessionToken = "";
+    private static boolean refreshingSession;
     private static java.util.List<net.monacraft.spellforge.model.SpellModel.CircuitSummary> completionCircuits=java.util.List.of();
     private static final CompletionRequests completionRequests=new CompletionRequests();
     static java.util.List<net.monacraft.spellforge.model.SpellModel.CircuitSummary> completionCircuits(){return completionCircuits;}
@@ -47,7 +48,7 @@ public final class MonaSpellForgeClient implements ClientModInitializer {
         PayloadTypeRegistry.clientboundPlay().register(BridgePayload.TYPE,BridgePayload.CODEC);
         ClientPlayNetworking.registerGlobalReceiver(BridgePayload.TYPE,(payload,context)->context.client().execute(()->receive(context.client(),payload.data())));
         ClientPlayConnectionEvents.JOIN.register((handler,sender,client)->send(new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.HELLO,UUID.randomUUID(),"",null,0,"fabric-26.1.2;fragments=210;compat-fragments=107;magic-equipment=1")));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->{sessionToken="";completionCircuits=java.util.List.of();completionRequests.clear();workbench=null;magicEquipment=null;pendingNameRequest=null;pendingNameParent=null;ArcSysDeveloperBridge.stopBridge();DesktopWorkspaceBridge.stop();});
+        ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->{sessionToken="";refreshingSession=false;completionCircuits=java.util.List.of();completionRequests.clear();workbench=null;magicEquipment=null;pendingNameRequest=null;pendingNameParent=null;ArcSysDeveloperBridge.stopBridge();DesktopWorkspaceBridge.stop();});
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING.register(client -> DesktopWorkspaceBridge.stop());
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             DesktopWorkspaceBridge.tick(workbench);
@@ -65,6 +66,8 @@ public final class MonaSpellForgeClient implements ClientModInitializer {
     static void receive(net.minecraft.client.Minecraft client,byte[] data){
         try{
             var frame=SpellForgeProtocol.decode(data);
+            if(frame.type()==SpellForgeProtocol.Type.ERROR&&frame.payload().equals("INVALID_SESSION")&&!refreshingSession){refreshingSession=true;send(new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.HELLO,UUID.randomUUID(),"",null,0,"fabric-26.1.2;fragments=210;compat-fragments=107;magic-equipment=1"));}
+            if(frame.type()==SpellForgeProtocol.Type.HELLO_ACK)refreshingSession=false;
             if(!frame.sessionToken().isBlank()&&!frame.sessionToken().equals(sessionToken)){completionCircuits=java.util.List.of();completionRequests.clear();}
             if(frame.type()==SpellForgeProtocol.Type.ERROR&&completionRequests.consume(frame.requestId()))return;
             if(ArcSysDeveloperBridge.forward(frame))return;
@@ -128,7 +131,7 @@ public final class MonaSpellForgeClient implements ClientModInitializer {
         if (net.fabricmc.loader.api.FabricLoader.getInstance().isDevelopmentEnvironment() && Boolean.getBoolean("monaspellforge.preview")) previewTransport = transport;
     }
     static boolean connected() { return previewTransport != null || ClientPlayNetworking.canSend(BridgePayload.TYPE); }
-    static void send(SpellForgeProtocol.Frame frame){if(previewTransport != null) { previewTransport.accept(frame); return; } if(ClientPlayNetworking.canSend(BridgePayload.TYPE))ClientPlayNetworking.send(new BridgePayload(SpellForgeProtocol.encode(frame)));}
+    static void send(SpellForgeProtocol.Frame frame){frame=EditorSessionFrames.current(frame,sessionToken);if(previewTransport != null) { previewTransport.accept(frame); return; } if(ClientPlayNetworking.canSend(BridgePayload.TYPE))ClientPlayNetworking.send(new BridgePayload(SpellForgeProtocol.encode(frame)));}
     static String json(Object object){return GSON.toJson(object);}
     static <T> T fromJson(String json,Class<T> type){return GSON.fromJson(json,type);}
     static Gson gson(){return GSON;}

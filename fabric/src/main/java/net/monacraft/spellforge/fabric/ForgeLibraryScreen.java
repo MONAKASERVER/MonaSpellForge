@@ -33,7 +33,7 @@ final class ForgeLibraryScreen extends Screen {
             library = MonaSpellForgeClient.fromJson(frame.payload(), CircuitLibrary.class);
             if (!library.message().isBlank()) status = library.message();
             rebuildWidgets();
-        } else if (frame.type() == SpellForgeProtocol.Type.ERROR) status = "操作できませんでした: " + frame.payload();
+        } else if (frame.type() == SpellForgeProtocol.Type.ERROR) status = frame.payload().equals("INVALID_SESSION") ? "接続を更新しています。少し待って、もう一度操作してください" : "操作できませんでした: " + frame.payload();
     }
     private ForgeLibraryLayout layout() { return ForgeLibraryLayout.fit(width, height); }
     private int pw() { return layout().width(); }

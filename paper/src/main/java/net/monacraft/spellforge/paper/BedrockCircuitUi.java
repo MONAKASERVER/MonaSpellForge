@@ -90,7 +90,7 @@ final class BedrockCircuitUi implements AutoCloseable {
                           .getActiveCircuit(p.getUniqueId())
                           .map(x -> x.circuitId().equals(c.circuitId()))
                           .orElse(false);
-                  if (!circuits.setActive(c.circuitId(), p.getUniqueId(), !active))
+                  if (!(circuits instanceof DefaultCircuitService service ? service.setActive(c.circuitId(),p.getUniqueId(),!active,p.isOp()) : circuits.setActive(c.circuitId(), p.getUniqueId(), !active)))
                     throw new IllegalArgumentException("先に構成を検証して保存してください");
                   render(p);
                 }),

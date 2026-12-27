@@ -89,6 +89,7 @@ public final class SpellForgeScreen extends Screen {
 
     private final Screen parent;
     private final String token;
+    private final EditorValidationRequests validationRequests=new EditorValidationRequests();
     private final Deque<Circuit> undo = new ArrayDeque<>();
     private final Deque<Circuit> redo = new ArrayDeque<>();
 
@@ -286,7 +287,7 @@ public final class SpellForgeScreen extends Screen {
         if (frame.type() == SpellForgeProtocol.Type.SAVE_RESULT || frame.type() == SpellForgeProtocol.Type.CONFLICT || frame.type() == SpellForgeProtocol.Type.ERROR) desktopWritePending = false;
         switch (frame.type()) {
             case EDITOR_DATA -> acceptPalette(frame.payload());
-            case VALIDATE_RESULT -> acceptValidation(frame.payload());
+            case VALIDATE_RESULT -> {if(validationRequests.accepts(frame.requestId(),MonaSpellForgeClient.json(circuit)))acceptValidation(frame.payload());else {status=Component.literal("編集内容が変わったため、もう一度検証してください");statusColor=STATUS_WARNING;}}
             case SAVE_RESULT -> {
                 try {
                     JsonObject response = JsonParser.parseString(frame.payload()).getAsJsonObject();
@@ -421,6 +422,7 @@ public final class SpellForgeScreen extends Screen {
         if (!MonaSpellForgeClient.connected()) { setError("サーバーと接続されていません"); return; }
         if (type == SpellForgeProtocol.Type.SAVE_REQ) desktopWritePending = true;
         UUID request = UUID.randomUUID();
+        if(type==SpellForgeProtocol.Type.VALIDATE_REQ)validationRequests.begin(request,MonaSpellForgeClient.json(circuit));
         status = Component.literal(type == SpellForgeProtocol.Type.SAVE_REQ ? "保存要求を送信しました" : "サーバーで検証しています…");
         statusColor = STATUS_WARNING;
         try { MonaSpellForgeClient.send(new SpellForgeProtocol.Frame(type, request, token, circuit.circuitId(),
@@ -583,7 +585,7 @@ public final class SpellForgeScreen extends Screen {
         try {
             JsonArray issues = JsonParser.parseString(payload).getAsJsonArray();
             if (issues.isEmpty()) {
-                status = Component.literal("サーバー検証: 回路は有効です");
+                status = Component.literal("サーバー検証: 編集内容は有効です。発動前に保存してください");
                 statusColor = CONNECTED;
                 return;
             }
@@ -1686,7 +1688,7 @@ public final class SpellForgeScreen extends Screen {
 
     private static String readableError(String code) {
         return switch (code) {
-            case "INVALID_SESSION" -> "編集セッションの有効期限が切れました";
+            case "INVALID_SESSION" -> "接続を更新中です。少し待って再操作してください";
             case "OWNER_MISMATCH" -> "この回路を編集する権限がありません";
             case "MISSING_FRAGMENT" -> "必要な欠片がインベントリにありません";
             default -> code;

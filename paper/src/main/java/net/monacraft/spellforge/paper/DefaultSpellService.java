@@ -144,7 +144,7 @@ final class DefaultSpellService implements SpellService {
         if (origin != null && disabledRegions.blocks(origin)) return reject("REGION_DISABLED", "この設置地点では魔術を発動できません");
         Circuit actorCircuit=!circuit.ownerId().equals(player.getUniqueId())&&circuit.nodes().stream().anyMatch(n->n.fragmentId().equals("CUSTOM_FRAGMENT"))?new Circuit(circuit.circuitId(),player.getUniqueId(),circuit.name(),circuit.revision(),circuit.schemaVersion(),circuit.nodes(),circuit.edges(),circuit.createdAt(),circuit.updatedAt()):circuit;
         CompilationResult compilation = compiler.compile(actorCircuit, player.isOp());
-        if (!compilation.valid()) return reject("INVALID_CIRCUIT", "魔術回路が無効です");
+        if (!compilation.valid()) return reject("INVALID_CIRCUIT", CircuitValidationFeedback.invalid(circuit,compilation));
         CompiledSpell spell = compilation.spell();
         final EquipmentCastContext equipmentContext=prepareFlight(player,spell,suppliedContext);
         if(expansion.blocksCast(player,spell))return reject("DOMAIN_RESTRICTED","この領域では指定の魔術が抑制されています");

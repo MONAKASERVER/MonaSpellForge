@@ -49,7 +49,7 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
             .registerTypeAdapter(Instant.class, (com.google.gson.JsonDeserializer<Instant>)
                     (json, type, context) -> Instant.ofEpochMilli(json.getAsLong()))
             .create();
-    private final Map<UUID, String> sessions = new ConcurrentHashMap<>();
+    private final EditorSessions sessions = new EditorSessions();
     private final Map<UUID, Rate> rates = new ConcurrentHashMap<>();
     private final Map<UUID, Integer> clientFragmentCatalog = new ConcurrentHashMap<>();
     private static final Set<String> EXTENDED_95_FRAGMENT_IDS = Set.of(
@@ -80,19 +80,18 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
     boolean openMagicEquipment(Player player){return openMagicEquipmentDetail(player,"");}
     boolean openMagicEquipmentDetail(Player player,String instance){
         if(magicEquipment==null||!magicClients.contains(player.getUniqueId())||!player.getListeningPluginChannels().contains(CHANNEL))return false;
-        String token=sessions.computeIfAbsent(player.getUniqueId(),id->UUID.randomUUID().toString());
+        String token=sessions.open(player.getUniqueId());
         player.closeInventory();send(player,new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.MAGIC_EQUIP_OPEN,UUID.randomUUID(),token,null,0,instance));return true;
     }
     boolean openOwnedEditor(Player player,UUID circuitId){
         Circuit circuit=circuits.getCircuit(circuitId).filter(c->c.ownerId().equals(player.getUniqueId())).orElse(null);if(circuit==null)return false;
         if(!player.getListeningPluginChannels().contains(CHANNEL))return false;
-        String token=sessions.computeIfAbsent(player.getUniqueId(),id->UUID.randomUUID().toString());openCircuit(player,token,circuit);return true;
+        String token=sessions.open(player.getUniqueId());openCircuit(player,token,circuit);return true;
     }
 
     boolean openModEditor(Player player) {
         if (!player.getListeningPluginChannels().contains(CHANNEL)) return false;
-        String token = UUID.randomUUID().toString();
-        sessions.put(player.getUniqueId(), token);
+        String token = sessions.open(player.getUniqueId());
         Circuit circuit = circuits.getCircuits(player.getUniqueId()).stream()
                 .findFirst().orElseGet(() -> Circuit.empty(player.getUniqueId()));
         // Older 1.0.x clients do not know the library packet, so keep the original editor packet first.
@@ -104,7 +103,7 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         UUID playerId = event.getPlayer().getUniqueId();
-        sessions.remove(playerId);magicClients.remove(playerId);
+        sessions.close(playerId);magicClients.remove(playerId);
         rates.remove(playerId);
         clientFragmentCatalog.remove(playerId);
     }
@@ -119,14 +118,13 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
                 clientFragmentCatalog.put(player.getUniqueId(), hello.contains("fragments=210") ? 210 : hello.contains("fragments=107") ? 107
                         : hello.contains("fragments=95") ? 95 : 73);
                 if(hello.contains("magic-equipment=1"))magicClients.add(player.getUniqueId());else magicClients.remove(player.getUniqueId());
-                String helloToken = UUID.randomUUID().toString();
-                sessions.put(player.getUniqueId(), helloToken);
+                String helloToken = sessions.open(player.getUniqueId());
                 send(player, new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.HELLO_ACK, frame.requestId(),
                         helloToken, null, 0, "1"));
                 return;
             }
 
-            String token = sessions.get(player.getUniqueId());
+            String token = sessions.current(player.getUniqueId());
             if (token == null || !token.equals(frame.sessionToken())) {
                 error(player, frame, "INVALID_SESSION");
                 return;
@@ -150,7 +148,7 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
             }
 
             if (frame.type() == SpellForgeProtocol.Type.CIRCUIT_LIBRARY_REQ) {
-                sendLibrary(player, token, "");
+                sendLibrary(player, token, "", frame.requestId());
                 return;
             }
             if (frame.type() == SpellForgeProtocol.Type.EQUIPMENT_RING_REQ) {
@@ -212,8 +210,9 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
                 boolean currentlyActive = circuits.getActiveCircuit(player.getUniqueId())
                         .map(active -> active.circuitId().equals(circuit.circuitId())).orElse(false);
                 boolean enable = !currentlyActive;
-                if (!circuits.setActive(circuit.circuitId(), player.getUniqueId(), enable)) {
-                    error(player, frame, "CIRCUIT_NOT_FOUND");
+                if (!(circuits instanceof DefaultCircuitService service ? service.setActive(circuit.circuitId(),player.getUniqueId(),enable,player.isOp()) : circuits.setActive(circuit.circuitId(), player.getUniqueId(), enable))) {
+                    var validation=circuits instanceof DefaultCircuitService service ? service.validate(circuit,player.isOp()) : circuits.validate(circuit);
+                    error(player, frame, CircuitValidationFeedback.invalid(circuit,validation));
                     return;
                 }
                 spells.cancel(player.getUniqueId());
@@ -277,6 +276,10 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
     }
 
     private void sendLibrary(Player player, String token, String message) {
+        sendLibrary(player,token,message,UUID.randomUUID());
+    }
+
+    private void sendLibrary(Player player, String token, String message, UUID requestId) {
         UUID activeId = circuits.getActiveCircuit(player.getUniqueId()).map(Circuit::circuitId).orElse(null);
         List<CircuitSummary> summaries = circuits.getCircuits(player.getUniqueId()).stream()
                 .map(circuit -> new CircuitSummary(circuit.circuitId(), circuit.name(), circuit.revision(),
@@ -284,7 +287,7 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
                 .toList();
         CircuitLibrary library = new CircuitLibrary(summaries, message);
         send(player, new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.CIRCUIT_LIBRARY,
-                UUID.randomUUID(), token, null, 0, gson.toJson(library)));
+                requestId, token, null, 0, gson.toJson(library)));
     }
 
     private void sendEditorData(Player player, String token, Circuit circuit) {
