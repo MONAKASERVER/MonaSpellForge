@@ -13,7 +13,7 @@
   ],
   "entrypoints": {
     "client": [
-      "net.monacraft.spellforge.fabric.MonaSpellForgeClient"
+      "net.monacraft.spellforge.fabric.FabricEntrypoint"
     ]
   },
   "suggests": {

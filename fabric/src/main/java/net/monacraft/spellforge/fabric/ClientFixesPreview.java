@@ -2,7 +2,7 @@ package net.monacraft.spellforge.fabric;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.TitleScreen;
@@ -18,7 +18,7 @@ import java.util.*;
 /** Development fixture transport: checks the actual GUI/event path, without a live player/server. */
 final class ClientFixesPreview {
     static void initialize() {
-        ClientTickEvents.END_CLIENT_TICK.register(new java.util.function.Consumer<Minecraft>() {
+        ClientPlatform.get().onTick(new java.util.function.Consumer<Minecraft>() {
             int ticks;
             RadialSpellScreen ring;
             Circuit saved = Circuit.empty(UUID.randomUUID());

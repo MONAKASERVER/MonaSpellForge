@@ -1,0 +1,77 @@
+plugins {
+    id 'java-library'
+    id 'net.minecraftforge.gradle' version '7.0.17'
+}
+base { archivesName = 'MonaSpellForge-Forge-26.1.2' }
+java { toolchain.languageVersion = JavaLanguageVersion.of(25); withSourcesJar() }
+sourceSets.main {
+    java.srcDir '../fabric/src/main/java'
+    java.exclude 'net/monacraft/spellforge/fabric/update/**'
+    java.exclude 'net/monacraft/spellforge/fabric/mixin/**'
+    resources.srcDir '../fabric/src/main/resources'
+    resources.exclude 'fabric.mod.json'
+}
+repositories {
+    maven { url='https://maven.neoforged.net/releases' }
+    maven { url='https://maven.minecraftforge.net/releases' }
+    mavenCentral()
+    minecraft.mavenizer(it)
+    maven fg.forgeMaven
+    maven fg.minecraftLibsMaven
+}
+minecraft {
+    runs {
+        register('client') {
+            workingDir=layout.projectDirectory.dir('run')
+            mods { monaspellforge { source sourceSets.main } }
+            args '--mixin', 'monaspellforge.client.mixins.json'
+            if(project.hasProperty('workspacePreview')) {
+                systemProperty 'monaspellforge.preview','true'
+                if(project.hasProperty('previewNetwork')) systemProperty 'monaspellforge.previewNetwork','true'
+                if(project.hasProperty('previewPlayAutosave')) systemProperty 'monaspellforge.previewPlayAutosave','true'
+                jvmArgs '-Xmx1G'
+                args '--width','1280','--height','800'
+            }
+        }
+    }
+}
+configurations { embedded { transitive = false } }
+dependencies {
+    implementation project(':shared')
+    implementation 'org.java-websocket:Java-WebSocket:1.6.0'
+    embedded 'org.java-websocket:Java-WebSocket:1.6.0'
+    implementation minecraft.dependency('net.minecraftforge:forge:26.1.2-64.1.8')
+}
+tasks.named('processResources') {
+    dependsOn ':desktop:shadowJar'
+    inputs.property 'version', project.version
+    filesMatching('META-INF/*.toml') { expand version:project.version }
+    filesMatching('monaspellforge.client.mixins.json') { filter { it.replace('JAVA_25', 'JAVA_21') } }
+    from(project(':desktop').layout.buildDirectory.file("libs/MonaSpellForge-Desktop-${project.version}.jar")) {
+        into 'assets/monaspellforge/desktop'
+        rename { 'desktop-helper.jar' }
+    }
+}
+tasks.named('jar') {
+    dependsOn ':shared:classes'
+    from(project(':shared').sourceSets.main.output)
+    from({ configurations.embedded.collect { zipTree(it) } }) { exclude 'META-INF/**', 'module-info.class' }
+    manifest.attributes 'MixinConfigs':'monaspellforge.client.mixins.json'
+}
+
+// Forge 64 ships Mixin 0.8.7, whose highest declared language level is Java 21.
+// Keep only the injector bytecode at that level; Minecraft and the editor remain Java 25.
+def compileForgeMixin = tasks.register('compileForgeMixin', JavaCompile) {
+    dependsOn tasks.named('compileJava'), tasks.named('processResources')
+    source fileTree('../fabric/src/main/java') { include 'net/monacraft/spellforge/fabric/mixin/**/*.java' }
+    classpath = sourceSets.main.compileClasspath + sourceSets.main.output.classesDirs
+    destinationDirectory = layout.buildDirectory.dir('forge-mixin-classes')
+    options.release = 21
+    options.encoding = 'UTF-8'
+    options.compilerArgs.add('-proc:none')
+}
+sourceSets.main.output.dir([builtBy: compileForgeMixin], compileForgeMixin.flatMap { it.destinationDirectory })
+tasks.named('classes') { dependsOn compileForgeMixin }
+tasks.named('sourcesJar') {
+    from(fileTree('../fabric/src/main/java') { include 'net/monacraft/spellforge/fabric/mixin/**/*.java' })
+}

@@ -2,7 +2,7 @@ package net.monacraft.spellforge.fabric;
 
 import java.io.File;
 import java.util.*;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+
 import net.minecraft.client.*;
 import net.minecraft.client.gui.components.*;
 import net.minecraft.client.gui.screens.*;
@@ -14,7 +14,7 @@ import net.monacraft.spellforge.protocol.SpellForgeProtocol.*;
 /** Development-only input replay with a simulated server; never opens a network connection. */
 final class SessionRecoveryPreview {
   static void initialize() {
-    ClientTickEvents.END_CLIENT_TICK.register(
+    ClientPlatform.get().onTick(
         new java.util.function.Consumer<Minecraft>() {
               int ticks, saves, hellos;
               Circuit circuit;

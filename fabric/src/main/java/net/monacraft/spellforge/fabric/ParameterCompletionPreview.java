@@ -5,7 +5,7 @@ import static org.lwjgl.glfw.GLFW.*;
 import java.io.File;
 import java.time.Instant;
 import java.util.*;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+
 import net.minecraft.client.*;
 import net.minecraft.client.gui.components.*;
 import net.minecraft.client.gui.screens.*;
@@ -17,7 +17,7 @@ import net.monacraft.spellforge.protocol.SpellForgeProtocol;
 /** Opt-in actual-client input fixture, using local data and no game server. */
 final class ParameterCompletionPreview {
   static void initialize() {
-    ClientTickEvents.END_CLIENT_TICK.register(
+    ClientPlatform.get().onTick(
         new java.util.function.Consumer<Minecraft>() {
               NodeParametersScreen screen;
               int ticks;

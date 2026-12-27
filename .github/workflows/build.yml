@@ -20,7 +20,11 @@ jobs:
           cache: gradle
       - uses: gradle/actions/setup-gradle@v4
       - name: Build and test
+        env:
+          _JAVA_OPTIONS: -Xms128m -Xmx3G -XX:ActiveProcessorCount=2
         run: ./gradlew clean build
+      - name: Verify client packaging
+        run: python3 scripts/verify-client-artifacts.py
       - uses: actions/upload-artifact@v4
         with:
           name: MonaSpellForge-26.1.2
@@ -28,5 +32,9 @@ jobs:
             fabric/build/libs/MonaSpellForge-Fabric-26.1.2-*.jar
             !fabric/build/libs/*-sources.jar
             paper/build/libs/MonaSpellForge-Paper-*.jar
+            neoforge/build/libs/MonaSpellForge-NeoForge-26.1.2-*.jar
+            !neoforge/build/libs/*-sources.jar
+            forge/build/libs/MonaSpellForge-Forge-26.1.2-*.jar
+            !forge/build/libs/*-sources.jar
           if-no-files-found: error
 

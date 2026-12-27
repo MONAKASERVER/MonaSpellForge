@@ -1,6 +1,6 @@
 package net.monacraft.spellforge.fabric;
 
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.TitleScreen;
@@ -18,16 +18,17 @@ import java.util.UUID;
 /** Opt-in development-only visual check, with fixture data and no server connection. */
 final class WorkspacePreview {
     static void initialize() {
-        if (!net.fabricmc.loader.api.FabricLoader.getInstance().isDevelopmentEnvironment() || !Boolean.getBoolean("monaspellforge.preview")) return;
+        if (!ClientPlatform.get().development() || !Boolean.getBoolean("monaspellforge.preview")) return;
+        if(Boolean.getBoolean("monaspellforge.previewNetwork")){LoaderNetworkPreview.initialize();return;}
         if(Boolean.getBoolean("monaspellforge.previewPlayAutosave")){PlayAutosavePreview.initialize();return;}
-        if(Boolean.getBoolean("monaspellforge.previewUpdater")){net.monacraft.spellforge.fabric.update.UpdaterLifecyclePreview.initialize();return;}
+        if(Boolean.getBoolean("monaspellforge.previewUpdater")){ClientPlatform.get().updaterPreview();return;}
         if(Boolean.getBoolean("monaspellforge.previewSessions")){SessionRecoveryPreview.initialize();return;}
         if(Boolean.getBoolean("monaspellforge.previewCompletions")){ParameterCompletionPreview.initialize();return;}
         if (Boolean.getBoolean("monaspellforge.magicPreview")) { MagicEquipmentPreview.initialize(); return; }
         if (Boolean.getBoolean("monaspellforge.desktopPreview")) { DesktopLivePreview.initialize(); return; }
         if (Boolean.getBoolean("monaspellforge.expansionLive")) { ExpansionLivePreview.initialize(); return; }
         if (Boolean.getBoolean("monaspellforge.previewFixes")) { ClientFixesPreview.initialize(); return; }
-        ClientTickEvents.END_CLIENT_TICK.register(new java.util.function.Consumer<Minecraft>() {
+        ClientPlatform.get().onTick(new java.util.function.Consumer<Minecraft>() {
             private SpellForgeScreen screen;
             private int ticks;
             @Override public void accept(Minecraft client) {

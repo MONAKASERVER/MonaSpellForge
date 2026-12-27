@@ -1,5 +1,7 @@
 # MonaSpellForge
 
+alpha.40はMinecraft 26.1.2向けにNeoForge版・Forge版を追加します。回路編集・可動ウィンドウ・リング選択・命名・プレイ時の自動保存はFabric版と共通です。各ローダー用JARを1本だけ導入してください。[対応環境・導入・ビルド・制約](docs/multiloader-alpha40-ja.md)。
+
 Fabric alpha.39は「プレイ」へ戻る際、変更した回路を自動保存し、サーバーの保存完了を確認してからプレイへ移ります。Gキー、3画面側のプレイ操作も同じ処理を使います。保存失敗時は編集を保持します。[操作・保存確認・検証](docs/play-autosave-alpha39-ja.md)。alpha.38の自動更新対象で、サーバー再起動は不要です。
 
 Fabric alpha.38から自動更新に対応します。初回のalpha.38は手動導入し、以後は公式Releasesの互換版をバックグラウンド取得、Minecraft終了後にバックアップと差し替えを行います。次回起動で新しい版になります。`/msfupdate` で状態確認、`/msfupdate off` で無効化できます。[操作・仕組み・検証](docs/client-auto-update-alpha38-ja.md)。Mainの更新・再起動は不要です。
@@ -49,8 +51,10 @@ $env:JAVA_HOME='C:\path\to\jdk-25'
 
 成果物:
 
-- `paper/build/libs/MonaSpellForge-Paper-2.0.0-alpha.39.jar`
-- `fabric/build/libs/MonaSpellForge-Fabric-26.1.2-2.0.0-alpha.39.jar`
+- `paper/build/libs/MonaSpellForge-Paper-2.0.0-alpha.40.jar`
+- `fabric/build/libs/MonaSpellForge-Fabric-26.1.2-2.0.0-alpha.40.jar`
+- `neoforge/build/libs/MonaSpellForge-NeoForge-26.1.2-2.0.0-alpha.40.jar`
+- `forge/build/libs/MonaSpellForge-Forge-26.1.2-2.0.0-alpha.40.jar`
 
 Paper JARをサーバーの`plugins`へ、Fabric JARを各Javaクライアントの`mods`へ配置します。ModがないJava版・統合版は54スロットのサーバーGUIを利用できます。
 

@@ -37,6 +37,7 @@ loom {
         named("client") {
             if (project.hasProperty("workspacePreview")) {
                 vmArg("-Dmonaspellforge.preview=true")
+                if(project.hasProperty("previewNetwork"))vmArg("-Dmonaspellforge.previewNetwork=true")
                 if(project.hasProperty("previewPlayAutosave"))vmArg("-Dmonaspellforge.previewPlayAutosave=true")
                 if(project.hasProperty("previewUpdater"))vmArg("-Dmonaspellforge.previewUpdater=true")
                 if(project.hasProperty("previewUpdaterRemote"))vmArg("-Dmonaspellforge.previewUpdaterRemote=true")
@@ -82,3 +83,5 @@ tasks.test {
     dependsOn(updateInstallerJar)
     systemProperty("updater.installer.jar", updateInstallerJar.get().archiveFile.get().asFile.absolutePath)
 }
+
+sourceSets.main { java.srcDir("src/loader/java") }

@@ -29,7 +29,7 @@ final class RadialSpellScreen extends Screen {
     @Override public boolean isInGameUi() { return true; }
     @Override public void extractBackground(GuiGraphicsExtractor g, int mx, int my, float delta) {}
     @Override public void tick() { if (!previewHold && !clickToSelect && !MonaSpellForgeClient.radialKeyDown()) commit(); }
-    void previewHold() { previewHold = net.fabricmc.loader.api.FabricLoader.getInstance().isDevelopmentEnvironment() && Boolean.getBoolean("monaspellforge.preview"); }
+    void previewHold() { previewHold = ClientPlatform.get().development() && Boolean.getBoolean("monaspellforge.preview"); }
     private void commit() {
         if (ready && selected >= 0 && !sent) {
             sent = true;

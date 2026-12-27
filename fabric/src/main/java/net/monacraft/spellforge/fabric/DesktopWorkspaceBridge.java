@@ -151,7 +151,7 @@ final class DesktopWorkspaceBridge {
             .environment()
             .put("MSF_DESKTOP_PREFS", cache.resolve("windows.json").toAbsolutePath().toString());
         builder.environment().put("MSF_GAME_BOUNDS", gameBounds);
-        if (net.fabricmc.loader.api.FabricLoader.getInstance().isDevelopmentEnvironment()
+        if (ClientPlatform.get().development()
             && Boolean.getBoolean("monaspellforge.desktopPreview"))
           builder.environment().put("MSF_DESKTOP_AUTOTEST", "true");
         builder.redirectErrorStream(true).redirectOutput(cache.resolve("desktop.log").toFile());

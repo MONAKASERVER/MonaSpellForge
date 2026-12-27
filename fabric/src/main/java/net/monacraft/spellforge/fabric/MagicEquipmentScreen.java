@@ -121,12 +121,12 @@ final class MagicEquipmentScreen extends Screen {
   }
 
   void previewView(String name) {
-    if (net.fabricmc.loader.api.FabricLoader.getInstance().isDevelopmentEnvironment())
+    if (ClientPlatform.get().development())
       navigate(View.valueOf(name));
   }
 
   void previewCheckBounds() {
-    if (!net.fabricmc.loader.api.FabricLoader.getInstance().isDevelopmentEnvironment()) return;
+    if (!ClientPlatform.get().development()) return;
     for (var e : bodyWidgets.entrySet())
       if (e.getKey().visible
           && (e.getKey().getY() < y() + 98 || e.getKey().getBottom() > y() + ph() - 59))

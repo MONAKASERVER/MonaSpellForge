@@ -1,7 +1,7 @@
 package net.monacraft.spellforge.fabric;
 
 import com.google.gson.Gson;
-import net.fabricmc.loader.api.FabricLoader;
+
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -10,7 +10,7 @@ import java.util.Map;
 
 final class WorkbenchPreferences {
     private static final Gson GSON = new Gson();
-    private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("monaspellforge-workspace.json");
+    private static final Path FILE = ClientPlatform.get().configDirectory().resolve("monaspellforge-workspace.json");
     private record Data(Map<String, WorkbenchWindows.Snapshot> profiles) {}
     private static Data read() {
         try {

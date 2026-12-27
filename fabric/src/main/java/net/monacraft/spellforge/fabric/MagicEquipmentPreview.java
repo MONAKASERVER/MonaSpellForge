@@ -3,7 +3,7 @@ package net.monacraft.spellforge.fabric;
 import com.google.gson.*;
 import java.io.File;
 import java.util.*;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+
 import net.minecraft.client.*;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.monacraft.spellforge.equipment.*;
@@ -12,7 +12,7 @@ import net.monacraft.spellforge.protocol.SpellForgeProtocol;
 /** Development-only fixture data: visual verification, not evidence of a live server action. */
 final class MagicEquipmentPreview {
   static void initialize() {
-    ClientTickEvents.END_CLIENT_TICK.register(
+    ClientPlatform.get().onTick(
         new java.util.function.Consumer<Minecraft>() {
               int ticks;
               MagicEquipmentScreen screen;

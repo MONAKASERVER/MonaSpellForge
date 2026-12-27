@@ -1,0 +1,60 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.152'
+}
+base { archivesName = 'MonaSpellForge-NeoForge-26.1.2' }
+java { toolchain.languageVersion = JavaLanguageVersion.of(25); withSourcesJar() }
+sourceSets.main {
+    java.srcDir '../fabric/src/main/java'
+    java.exclude 'net/monacraft/spellforge/fabric/update/**'
+    resources.srcDir '../fabric/src/main/resources'
+    resources.exclude 'fabric.mod.json'
+}
+repositories {
+    maven { url='https://maven.neoforged.net/releases' }
+    maven { url='https://maven.minecraftforge.net/releases' }
+    mavenCentral()
+
+}
+neoForge {
+    enable {
+        version = '26.1.2.130'
+        disableRecompilation = true
+    }
+    runs {
+        client {
+            client()
+            gameDirectory=project.file('run')
+            if(project.hasProperty('workspacePreview')) {
+                systemProperty 'monaspellforge.preview','true'
+                if(project.hasProperty('previewNetwork')) systemProperty 'monaspellforge.previewNetwork','true'
+                if(project.hasProperty('previewPlayAutosave')) systemProperty 'monaspellforge.previewPlayAutosave','true'
+                jvmArgument '-Xmx1G'
+                programArguments.addAll '--width','1280','--height','800'
+            }
+        }
+    }
+    mods { monaspellforge { sourceSet sourceSets.main } }
+}
+configurations { embedded { transitive = false } }
+dependencies {
+    implementation project(':shared')
+    implementation 'org.java-websocket:Java-WebSocket:1.6.0'
+    embedded 'org.java-websocket:Java-WebSocket:1.6.0'
+
+}
+tasks.named('processResources') {
+    dependsOn ':desktop:shadowJar'
+    inputs.property 'version', project.version
+    filesMatching('META-INF/*.toml') { expand version:project.version }
+    from(project(':desktop').layout.buildDirectory.file("libs/MonaSpellForge-Desktop-${project.version}.jar")) {
+        into 'assets/monaspellforge/desktop'
+        rename { 'desktop-helper.jar' }
+    }
+}
+tasks.named('jar') {
+    dependsOn ':shared:classes'
+    from(project(':shared').sourceSets.main.output)
+    from({ configurations.embedded.collect { zipTree(it) } }) { exclude 'META-INF/**', 'module-info.class' }
+    manifest.attributes 'MixinConfigs':'monaspellforge.client.mixins.json'
+}

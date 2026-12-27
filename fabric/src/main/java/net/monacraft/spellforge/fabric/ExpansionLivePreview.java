@@ -1,6 +1,6 @@
 package net.monacraft.spellforge.fabric;
 
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+
 import net.minecraft.client.gui.screens.*;
 import net.minecraft.client.multiplayer.*;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
@@ -8,7 +8,7 @@ import net.minecraft.client.multiplayer.resolver.ServerAddress;
 /** Development-only connection to the disposable loopback integration server. */
 final class ExpansionLivePreview {
   static void initialize() {
-    ClientTickEvents.END_CLIENT_TICK.register(
+    ClientPlatform.get().onTick(
         new java.util.function.Consumer<net.minecraft.client.Minecraft>() {
               boolean started, joined;
               int ticks, magicTicks, staffTicks;

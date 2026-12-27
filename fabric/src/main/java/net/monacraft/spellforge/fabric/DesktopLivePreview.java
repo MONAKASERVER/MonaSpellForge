@@ -2,7 +2,7 @@ package net.monacraft.spellforge.fabric;
 
 import java.nio.file.*;
 import java.util.*;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.monacraft.spellforge.model.SpellModel.*;
@@ -11,7 +11,7 @@ import net.monacraft.spellforge.protocol.SpellForgeProtocol;
 /** Opt-in disposable-client integration check. No server connection or player data. */
 final class DesktopLivePreview {
   static void initialize() {
-    ClientTickEvents.END_CLIENT_TICK.register(
+    ClientPlatform.get().onTick(
         new java.util.function.Consumer<Minecraft>() {
               SpellForgeScreen screen;
               int ticks;

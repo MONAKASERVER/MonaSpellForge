@@ -9,7 +9,7 @@ final class VivecraftCompat {
     private static boolean initialized;
     private static void initialize() {
         if (initialized) return; initialized = true;
-        if (!net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("vivecraft")) return;
+        if (!ClientPlatform.get().modLoaded("vivecraft")) return;
         try {
             Class<?> api = Class.forName("org.vivecraft.api.client.VRClientAPI");
             Class<?> context = Class.forName("org.vivecraft.api.client.data.OpenKeyboardContext");

@@ -1,0 +1,22 @@
+modLoader="javafml"
+loaderVersion="[64,)"
+license="All Rights Reserved"
+clientSideOnly=true
+[[mods]]
+modId="monaspellforge"
+version="${version}"
+displayName="MonaSpellForge"
+authors="MONAKA SERVER"
+description="MONAKA SERVER spell circuit editor (Forge client)"
+[[dependencies.monaspellforge]]
+modId="forge"
+mandatory=true
+versionRange="[64.1.8,)"
+ordering="NONE"
+side="CLIENT"
+[[dependencies.monaspellforge]]
+modId="minecraft"
+mandatory=true
+versionRange="[26.1.2]"
+ordering="NONE"
+side="CLIENT"

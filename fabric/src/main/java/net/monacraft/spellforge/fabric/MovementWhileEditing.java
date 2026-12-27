@@ -44,7 +44,7 @@ public final class MovementWhileEditing {
                 : InputConstants.isKeyDown(window, key.getValue());
     }
     static void previewKeys(GuiMovementState.Keys keys) {
-        if (net.fabricmc.loader.api.FabricLoader.getInstance().isDevelopmentEnvironment() && Boolean.getBoolean("monaspellforge.preview")) previewKeys = keys;
+        if (ClientPlatform.get().development() && Boolean.getBoolean("monaspellforge.preview")) previewKeys = keys;
     }
     private MovementWhileEditing() {}
 }
