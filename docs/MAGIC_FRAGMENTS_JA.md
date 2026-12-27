@@ -23,6 +23,8 @@ MonaSpellForge 2.0.0-alpha.16 のカタログに登録されている107種類�
 /msf fragmentrandom give <player> <tier> <level>
 ```
 
+Paper alpha.36以降、ランダム付与では `TRUE_DAMAGE`、XMONA系、OP専用、創造欠片を除外します。個別付与と既存の欠片は維持します。
+
 例: `/msf fragmentrandom give yuuman3 EPIC 5`。実行者には `monaspellforge.admin.fragmentrandom.give` 権限が必要です（既定はOP）。
 
 ## 発動条件

@@ -1,5 +1,7 @@
 # MonaSpellForge
 
+Paper alpha.36は `/msf fragmentrandom give` の候補から `TRUE_DAMAGE` を全レアリティ・全レベルで除外します。レアリティを上書きしても抽選へ戻りません。XMONA等の既存除外を維持し、個別付与・所持済み欠片・既存回路は変更しません。統合版パックはalpha.35を使用します。
+
 alpha.35は統合版の工房を画面内に収まる盤面と固定ツールバーへ変更し、各マスのコレクション参照を整理します。ノードから直接操作、一覧操作への切り替え、日本語の設定候補・保存術式選択を追加します。[操作・更新・検証範囲](docs/bedrock-usability-alpha35-ja.md)。MainのPaperとBungeeの統合版UIパックを更新する必要があります。Switch／PEの実描画は未確認です。
 
 Fabric alpha.34は欠片設定の入力欄にTab補完を追加します。Tab／Shift+Tabで候補を巡回し、Enterまたはクリックで決定。召喚指令・条件・数値・欠片ID・所有術式の名前からUUIDまで、項目に応じて候補を表示します。[操作・更新・検証](docs/parameter-completion-alpha34-ja.md)。Tab補完はMod更新だけで利用でき、サーバー再起動は不要です。
@@ -41,8 +43,8 @@ $env:JAVA_HOME='C:\path\to\jdk-25'
 
 成果物:
 
-- `paper/build/libs/MonaSpellForge-Paper-2.0.0-alpha.35.jar`
-- `fabric/build/libs/MonaSpellForge-Fabric-26.1.2-2.0.0-alpha.35.jar`
+- `paper/build/libs/MonaSpellForge-Paper-2.0.0-alpha.36.jar`
+- `fabric/build/libs/MonaSpellForge-Fabric-26.1.2-2.0.0-alpha.36.jar`
 
 Paper JARをサーバーの`plugins`へ、Fabric JARを各Javaクライアントの`mods`へ配置します。ModがないJava版・統合版は54スロットのサーバーGUIを利用できます。
 
