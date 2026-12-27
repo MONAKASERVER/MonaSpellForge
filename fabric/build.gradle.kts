@@ -37,6 +37,8 @@ loom {
         named("client") {
             if (project.hasProperty("workspacePreview")) {
                 vmArg("-Dmonaspellforge.preview=true")
+                if(project.hasProperty("previewUpdater"))vmArg("-Dmonaspellforge.previewUpdater=true")
+                if(project.hasProperty("previewUpdaterRemote"))vmArg("-Dmonaspellforge.previewUpdaterRemote=true")
                 if(project.hasProperty("previewSessions"))vmArg("-Dmonaspellforge.previewSessions=true")
                 if(project.hasProperty("previewCompletions"))vmArg("-Dmonaspellforge.previewCompletions=true")
                 if (project.hasProperty("magicPreview")) vmArg("-Dmonaspellforge.magicPreview=true")
@@ -59,4 +61,23 @@ tasks.processResources {
         into("assets/monaspellforge/desktop")
         rename { "desktop-helper.jar" }
     }
+}
+
+// Isolated installer waits for the Minecraft JVM to exit before replacing its loaded JAR.
+val updateInstaller by sourceSets.creating { java.srcDir("src/updater/java") }
+val updateInstallerJar = tasks.register<Jar>("updateInstallerJar") {
+    dependsOn(updateInstaller.classesTaskName)
+    from(updateInstaller.output)
+    archiveFileName.set("updater-helper.jar")
+    manifest.attributes["Main-Class"] = "net.monacraft.spellforge.updater.UpdateInstaller"
+}
+dependencies { testImplementation(updateInstaller.output) }
+tasks.processResources {
+    dependsOn(updateInstallerJar)
+    from(updateInstallerJar) { into("assets/monaspellforge/updater") }
+}
+
+tasks.test {
+    dependsOn(updateInstallerJar)
+    systemProperty("updater.installer.jar", updateInstallerJar.get().archiveFile.get().asFile.absolutePath)
 }

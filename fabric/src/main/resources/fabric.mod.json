@@ -4,15 +4,31 @@
   "version": "${version}",
   "name": "MonaSpellForge",
   "description": "Advanced 5x5 spell circuit editor for MONAKA SERVER",
-  "authors": ["MONAKA SERVER"],
+  "authors": [
+    "MONAKA SERVER"
+  ],
   "environment": "client",
-  "mixins": ["monaspellforge.client.mixins.json"],
-  "entrypoints": {"client": ["net.monacraft.spellforge.fabric.MonaSpellForgeClient"]},
-  "suggests": {"vivecraft": "*"},
+  "mixins": [
+    "monaspellforge.client.mixins.json"
+  ],
+  "entrypoints": {
+    "client": [
+      "net.monacraft.spellforge.fabric.MonaSpellForgeClient"
+    ]
+  },
+  "suggests": {
+    "vivecraft": "*"
+  },
   "depends": {
     "fabricloader": ">=0.19.4",
     "minecraft": "26.1.2",
     "java": ">=25",
     "fabric-api": "*"
+  },
+  "custom": {
+    "monaspellforgeUpdater": {
+      "schema": 1,
+      "protocol": 1
+    }
   }
 }

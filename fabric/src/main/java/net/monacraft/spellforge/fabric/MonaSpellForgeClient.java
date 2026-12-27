@@ -37,6 +37,7 @@ public final class MonaSpellForgeClient implements ClientModInitializer {
     static java.util.List<net.monacraft.spellforge.model.SpellModel.CircuitSummary> completionCircuits(){return completionCircuits;}
     static void requestCompletionLibrary(){if(sessionToken.isBlank())return;UUID request=completionRequests.begin();send(new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.CIRCUIT_LIBRARY_REQ,request,sessionToken,null,0,""));}
     @Override public void onInitializeClient(){
+        net.monacraft.spellforge.fabric.update.ClientAutoUpdater.initialize();
         radialKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.monaspellforge.radial_select", InputConstants.Type.KEYSYM, InputConstants.KEY_R, CATEGORY));
         workbenchKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.monaspellforge.workbench", InputConstants.Type.KEYSYM, InputConstants.KEY_G, CATEGORY));
         hudKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.monaspellforge.workspace_hud", InputConstants.Type.KEYSYM, InputConstants.KEY_H, CATEGORY));

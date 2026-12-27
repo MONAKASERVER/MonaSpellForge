@@ -1,5 +1,7 @@
 # MonaSpellForge
 
+Fabric alpha.38から自動更新に対応します。初回のalpha.38は手動導入し、以後は公式Releasesの互換版をバックグラウンド取得、Minecraft終了後にバックアップと差し替えを行います。次回起動で新しい版になります。`/msfupdate` で状態確認、`/msfupdate off` で無効化できます。[操作・仕組み・検証](docs/client-auto-update-alpha38-ja.md)。Mainの更新・再起動は不要です。
+
 alpha.37は工房の `INVALID_SESSION`、OP検証と有効化の判定差、古い検証結果の表示を修正します。接続を更新するときも未保存の編集を保持し、発動できない場合は保存版のRevisionと具体的な原因を表示します。[原因・更新・検証](docs/editor-session-alpha37-ja.md)。Fabric更新の接続復旧機能はPaper alpha.36でも使用できます。サーバー側の修正にはMainの更新が必要です。
 
 Paper alpha.36は `/msf fragmentrandom give` の候補から `TRUE_DAMAGE` を全レアリティ・全レベルで除外します。レアリティを上書きしても抽選へ戻りません。XMONA等の既存除外を維持し、個別付与・所持済み欠片・既存回路は変更しません。統合版パックはalpha.35を使用します。
@@ -45,8 +47,8 @@ $env:JAVA_HOME='C:\path\to\jdk-25'
 
 成果物:
 
-- `paper/build/libs/MonaSpellForge-Paper-2.0.0-alpha.37.jar`
-- `fabric/build/libs/MonaSpellForge-Fabric-26.1.2-2.0.0-alpha.37.jar`
+- `paper/build/libs/MonaSpellForge-Paper-2.0.0-alpha.38.jar`
+- `fabric/build/libs/MonaSpellForge-Fabric-26.1.2-2.0.0-alpha.38.jar`
 
 Paper JARをサーバーの`plugins`へ、Fabric JARを各Javaクライアントの`mods`へ配置します。ModがないJava版・統合版は54スロットのサーバーGUIを利用できます。
 
