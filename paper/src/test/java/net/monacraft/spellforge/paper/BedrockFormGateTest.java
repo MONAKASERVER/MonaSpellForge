@@ -6,6 +6,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class BedrockFormGateTest {
+  @Test void onlyUnansweredUnexpiredFormsBlockGameplayInput(){var gate=new BedrockFormGate();var owner=java.util.UUID.randomUUID();assertFalse(gate.pending(owner,0));var ticket=gate.open(owner,100);assertTrue(gate.pending(owner,101));assertFalse(gate.pending(owner,120101));assertTrue(gate.consume(ticket,102));assertFalse(gate.pending(owner,103));}
+
   @Test
   void duplicateAndOldRepliesCannotExecuteTwice() {
     var gate = new BedrockFormGate();

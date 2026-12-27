@@ -72,11 +72,19 @@ final class SpellDatabase implements AutoCloseable {
         catch(SQLException error){throw new IllegalStateException(error);}
     }
 
+    synchronized boolean bedrockTapCast(UUID owner){
+        try(var q=connection.prepareStatement("SELECT tap_cast FROM bedrock_spell_controls WHERE owner_uuid=?")){q.setString(1,owner.toString());try(var r=q.executeQuery()){return r.next()&&r.getInt(1)==1;}}catch(SQLException e){throw new IllegalStateException(e);}
+    }
+    synchronized void bedrockTapCast(UUID owner,boolean enabled){
+        try(var q=connection.prepareStatement("INSERT INTO bedrock_spell_controls(owner_uuid,tap_cast) VALUES(?,?) ON CONFLICT(owner_uuid) DO UPDATE SET tap_cast=excluded.tap_cast")){q.setString(1,owner.toString());q.setInt(2,enabled?1:0);q.executeUpdate();}catch(SQLException e){throw new IllegalStateException(e);}
+    }
+
     private void migrate() throws SQLException {
         try (Statement statement = connection.createStatement()) {
             statement.executeUpdate("CREATE TABLE IF NOT EXISTS magic_equipment_owners(instance_uuid TEXT PRIMARY KEY,owner_uuid TEXT NOT NULL)");
             statement.executeUpdate("CREATE TABLE IF NOT EXISTS magic_equipment_runtime(owner_uuid TEXT NOT NULL,instance_uuid TEXT NOT NULL,data_key TEXT NOT NULL,value_json TEXT NOT NULL,PRIMARY KEY(owner_uuid,instance_uuid,data_key))");
             statement.executeUpdate("CREATE TABLE IF NOT EXISTS magic_equipment_state(owner_uuid TEXT PRIMARY KEY, revision INTEGER NOT NULL, state_json TEXT NOT NULL, updated_at INTEGER NOT NULL)");
+            statement.executeUpdate("CREATE TABLE IF NOT EXISTS bedrock_spell_controls(owner_uuid TEXT PRIMARY KEY,tap_cast INTEGER NOT NULL CHECK(tap_cast IN (0,1)))");
             statement.executeUpdate("CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)");
             statement.executeUpdate("""
                 CREATE TABLE IF NOT EXISTS fragment_issuance(

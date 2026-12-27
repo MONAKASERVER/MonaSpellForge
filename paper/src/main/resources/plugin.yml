@@ -12,7 +12,7 @@ commands:
     permission: monaspellforge.use
   msf:
     description: MonaSpellForge
-    usage: /msf [open|touch|info|web|spell|stone|equipmentrecover|fragment|fragmentrandom|reload|debug|admin]
+    usage: /msf [open|touch|select|cast|info|web|spell|stone|equipmentrecover|fragment|fragmentrandom|reload|debug|admin]
     permission: monaspellforge.use
 permissions:
   monaspellforge.use: {default: true}

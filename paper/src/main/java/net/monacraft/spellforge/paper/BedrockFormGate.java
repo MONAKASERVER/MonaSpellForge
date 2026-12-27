@@ -20,6 +20,8 @@ final class BedrockFormGate {
     return now <= ticket.expires();
   }
 
+  boolean pending(UUID owner,long now){var ticket=current.get(owner);return ticket!=null&&now<=ticket.expires();}
+
   void remove(UUID owner) {
     current.remove(owner);
   }

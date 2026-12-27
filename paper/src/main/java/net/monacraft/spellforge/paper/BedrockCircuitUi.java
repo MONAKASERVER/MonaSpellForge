@@ -30,6 +30,7 @@ final class BedrockCircuitUi implements AutoCloseable {
 
   void library(Player p, int page) {
     List<BedrockMagicUi.Choice> list = new ArrayList<>();
+    list.add(new BedrockMagicUi.Choice("有効な魔術を選択・発動","spell",()->activeSpells(p,0)));
     list.add(
         new BedrockMagicUi.Choice(
             "新しい魔術", "edit", () -> switchDraft(p, Circuit.empty(p.getUniqueId()))));
@@ -45,13 +46,24 @@ final class BedrockCircuitUi implements AutoCloseable {
     ui.page(p, "魔術一覧", "有効な魔術 "+enabled.size()+"/32。保存前の変更は退出時に破棄されます。", list, page, () -> ui.root(p));
   }
 
-  void activeSpells(Player p,int page){
-    var active=circuits.getActiveCircuits(p.getUniqueId());var choices=new ArrayList<BedrockMagicUi.Choice>();
-    for(var c:active)choices.add(new BedrockMagicUi.Choice(c.name(),()->{
-      database.selectCircuit(p.getUniqueId(),c.circuitId());
-      ui.show(p,"選択魔術",c.name()+"\n右クリックで発動する魔術に選択しました。",List.of(new BedrockMagicUi.Choice("発動",()->ui.castSelected(p)),new BedrockMagicUi.Choice("魔術一覧へ",()->activeSpells(p,page)),new BedrockMagicUi.Choice("閉じる",()->{})));
+  void activeSpells(Player p,int requested){
+    var active=circuits.getActiveCircuits(p.getUniqueId());
+    var chosen=database.activeCircuit(p.getUniqueId()).orElse(null);
+    var page=BedrockSpellPage.of(active,chosen==null?null:chosen.circuitId(),requested);
+    var choices=new ArrayList<BedrockMagicUi.Choice>();
+    for(var entry:page.entries())choices.add(new BedrockMagicUi.Choice((entry.selected()?"● ":"")+entry.number()+". "+entry.name(),"spell",()->{
+      if(!database.selectCircuit(p.getUniqueId(),entry.circuitId()))throw new IllegalArgumentException("この魔術は無効化・削除されました。もう一度選択してください");
+      ui.tapEnabled(p,true);
+      p.sendMessage(net.kyori.adventure.text.Component.text("選択魔術: "+entry.name()+"。空手のタップ・攻撃で発動 / 2回しゃがみで変更 / /msf touch off でタップ発動OFF",net.kyori.adventure.text.format.NamedTextColor.AQUA));
     }));
-    ui.page(p,"有効な魔術 "+active.size()+"/32","有効化した魔術から選択します。自動トリガーは全件が対象です。",choices,page,()->ui.root(p));
+    for(int i=0;i<4;i++){final int target=i;choices.add(new BedrockMagicUi.Choice((page.page()==i?"● ":"")+"ページ "+(i+1),()->activeSpells(p,target)));}
+    choices.add(new BedrockMagicUi.Choice("選択中を発動"+(chosen==null?"":": "+chosen.name()),"spell",()->ui.castSelected(p)));
+    choices.add(new BedrockMagicUi.Choice("空手のタップ発動: "+(ui.tapEnabled(p)?"ON":"OFF"),()->{ui.tapEnabled(p,!ui.tapEnabled(p));activeSpells(p,page.page());}));
+    choices.add(new BedrockMagicUi.Choice("魔術メニュー",()->ui.root(p)));
+    choices.add(new BedrockMagicUi.Choice("閉じる",()->{}));
+    String content="有効な魔術 "+page.total()+"/32 / "+(page.page()+1)+"ページ（各8件）\n選択中: "+(chosen==null?"なし":chosen.name())+"\n選ぶと画面が閉じ、空手のタップ発動がONになります。自動トリガーは有効な全回路が対象です。";
+    if(page.entries().isEmpty())content+="\nこのページには魔術がありません。作成・保存して有効化してください。";
+    ui.show(p,"魔術選択 "+(page.page()+1)+"/4",content,choices);
   }
 
   void open(Player p, Circuit c) {
@@ -779,7 +791,7 @@ final class BedrockCircuitUi implements AutoCloseable {
             : circuits.validate(c);
     String report =
         result.saved()
-            ? "保存しました。装備への登録済み術式は、装備画面から更新してください。"
+            ? "保存しました。魔術メニューの「有効な魔術を選択」から選んで発動できます。"
             : result.conflict()
                 ? "他の画面で更新されています。魔術一覧→編集中の回路を管理→保存済みデータから読み直す、で更新してください。"
                 : "保存できませんでした: " + result.message();

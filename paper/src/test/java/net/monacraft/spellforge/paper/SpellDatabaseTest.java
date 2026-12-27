@@ -17,6 +17,12 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class SpellDatabaseTest {
     @TempDir Path temp;
+    @Test void bedrockTapPreferenceIsOffByDefaultIsolatedAndPersistent() throws Exception {
+        UUID owner=UUID.randomUUID(),other=UUID.randomUUID();var path=temp.resolve("bedrock-controls.sqlite");
+        try(var db=new SpellDatabase(path)){assertFalse(db.bedrockTapCast(owner));db.bedrockTapCast(owner,true);assertTrue(db.bedrockTapCast(owner));assertFalse(db.bedrockTapCast(other));}
+        try(var db=new SpellDatabase(path)){assertTrue(db.bedrockTapCast(owner));db.bedrockTapCast(owner,false);assertFalse(db.bedrockTapCast(owner));}
+        try(var db=new SpellDatabase(path)){assertFalse(db.bedrockTapCast(owner));}
+    }
     @Test void equipmentTransferRevokesOldCopiesAndMovesEnergy() throws Exception {UUID owner=UUID.randomUUID(),target=UUID.randomUUID();String instance=UUID.randomUUID().toString();try(var db=new SpellDatabase(temp.resolve("gear-transfer.sqlite"))){assertTrue(db.ownsEquipment(instance,owner));assertFalse(db.ownsEquipment(instance,target));db.adjustEquipmentEnergy(owner,instance,100,1000);assertTrue(db.transferEquipment(instance,owner,target));assertFalse(db.ownsEquipment(instance,owner));assertTrue(db.ownsEquipment(instance,target));assertFalse(db.transferEquipment(instance,owner,UUID.randomUUID()));assertEquals(100,db.equipmentEnergy(target,instance));assertEquals(0,db.equipmentEnergy(owner,instance));}}
     @Test void socketReservationsRejectDoubleUseAndRollBackTogether() throws Exception {
       UUID owner=UUID.randomUUID(),other=UUID.randomUUID(),stone=UUID.randomUUID(),token=UUID.randomUUID();String gear=UUID.randomUUID().toString();

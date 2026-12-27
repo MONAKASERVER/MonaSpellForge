@@ -29,6 +29,7 @@ public final class MonaSpellForgePlugin extends JavaPlugin {
     private MagicEquipmentService magicEquipment;
     private EquipmentRuntime equipmentRuntime;
     private BedrockMagicUi bedrockUi;
+    private BedrockSpellControls bedrockControls;
 
     private CustomFragmentService customFragments;
     private WorkshopService workshop;
@@ -89,6 +90,8 @@ public final class MonaSpellForgePlugin extends JavaPlugin {
                     bedrockUi.fragmentStorage(fragmentStorage);bedrockUi.spells(spells);
                     fragmentStorage.bedrock(p->bedrockUi!=null&&bedrockUi.isBedrock(p));
                     bedrockUi.editor(new BedrockCircuitUi(bedrockUi,circuits,fragments,database,embedding));
+                    bedrockControls=new BedrockSpellControls(this,bedrockUi::isBedrock,bedrockUi::formOpen,bedrockUi::select,database,spells);
+                    bedrockUi.controls(bedrockControls);Bukkit.getPluginManager().registerEvents(bedrockControls,this);
                     magicEquipment.bedrock(bedrockUi);editor.bedrock(bedrockUi);if(equipmentRuntime!=null)equipmentRuntime.bedrock(bedrockUi);
                     Bukkit.getPluginManager().registerEvents(bedrockUi,this);
                     getLogger().info("Bedrock native touch/controller forms enabled via Floodgate");
@@ -107,7 +110,7 @@ public final class MonaSpellForgePlugin extends JavaPlugin {
             Bukkit.getPluginManager().registerEvents(fragmentStorage,this);
             // Sword spell bindings are retained as data, not active equipment.
             // Equipment interaction and alchemy are retired.
-            Bukkit.getPluginManager().registerEvents(new SpellTriggerListener(spells,stones,swords,fragments,equipment),this);
+            var triggers=new SpellTriggerListener(spells,stones,swords,fragments,equipment);triggers.bedrockControls(bedrockControls);Bukkit.getPluginManager().registerEvents(triggers,this);
             Bukkit.getPluginManager().registerEvents(upgrades,this);
             Bukkit.getPluginManager().registerEvents(bridge,this);
             Bukkit.getPluginManager().registerEvents(arcRuntime,this);

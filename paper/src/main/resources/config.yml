@@ -103,3 +103,6 @@ bedrock-ui:
   enabled: true
   # Resource-pack JSON UI theme; false keeps the original native forms.
   json-ui: true
+
+  # Empty hand: two sneak presses within 700ms open the 4-page selector.
+  double-sneak-selector: true

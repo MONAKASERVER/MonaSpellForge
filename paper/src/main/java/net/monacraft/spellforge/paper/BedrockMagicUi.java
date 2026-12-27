@@ -15,7 +15,7 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.Plugin;
 
 /**
- * Bedrock's native controller/touch forms. All mutations reuse the authoritative equipment service.
+ * Bedrock native touch/controller forms with authoritative normal-spell selection and casting.
  */
 final class BedrockMagicUi implements Listener, AutoCloseable {
   record Choice(String label, String icon, Runnable action) {
@@ -34,7 +34,13 @@ final class BedrockMagicUi implements Listener, AutoCloseable {
   private BedrockCircuitUi editor;
   private DefaultSpellService spells;
   void spells(DefaultSpellService service){spells=service;}
-  void castSelected(Player p){var result=spells.castActive(p,"RIGHT_CLICK");p.sendMessage(Component.text(result.message(),result.accepted()?NamedTextColor.AQUA:NamedTextColor.RED));}
+  private BedrockSpellControls controls;
+  void controls(BedrockSpellControls value){controls=value;}
+  boolean formOpen(Player p){return gate.pending(p.getUniqueId(),System.currentTimeMillis());}
+  boolean tapEnabled(Player p){return controls!=null&&controls.enabled(p);}
+  void tapEnabled(Player p,boolean enabled){if(controls==null)throw new IllegalStateException("統合版の魔術操作を利用できません");controls.enabled(p,enabled);}
+  void select(Player p){editor.activeSpells(p,0);}
+  void castSelected(Player p){if(controls!=null)controls.castFromMenu(p);else{var result=spells.castActive(p,"RIGHT_CLICK");p.sendMessage(Component.text(result.message(),result.accepted()?NamedTextColor.AQUA:NamedTextColor.RED));}}
   private FragmentStorageService fragmentStorage;
   void fragmentStorage(FragmentStorageService service){fragmentStorage=service;}
 
@@ -54,6 +60,11 @@ final class BedrockMagicUi implements Listener, AutoCloseable {
             Class.forName("org.geysermc.floodgate.api.FloodgateApi", true, loader), "getInstance");
     if (api == null) throw new IllegalStateException("Floodgate API not ready");
     codec = new BedrockFormCodec(loader);
+  }
+
+  /** Dependency-injected native transport; used by the isolated form replay harness. */
+  BedrockMagicUi(Plugin plugin,MagicEquipmentService rig,SpellEquipmentService equipment,EditorGui legacy,Object api,BedrockFormCodec codec){
+    this.plugin=plugin;this.rig=rig;this.equipment=equipment;this.legacy=legacy;this.api=Objects.requireNonNull(api);this.codec=Objects.requireNonNull(codec);
   }
 
   void editor(BedrockCircuitUi value) {
@@ -76,6 +87,7 @@ final class BedrockMagicUi implements Listener, AutoCloseable {
             () -> {
               if (!gate.consume(ticket, System.currentTimeMillis()) || !allowed(p)) return;
               try {
+                if(controls!=null)controls.afterForm(p);
                 task.run();
               } catch (RuntimeException error) {
                 p.sendMessage(
@@ -148,7 +160,7 @@ final class BedrockMagicUi implements Listener, AutoCloseable {
     if (!Boolean.TRUE.equals(BedrockFormCodec.call(api, "sendForm", p.getUniqueId(), form))) {
       gate.remove(p.getUniqueId());
       p.sendMessage(
-          Component.text("統合版の画面を送信できませんでした。/magicequip paper を利用してください", NamedTextColor.RED));
+          Component.text("統合版の画面を送信できませんでした。/msf select で再試行、/msf cast で選択中の魔術を発動できます", NamedTextColor.RED));
     }
   }
 
@@ -207,9 +219,11 @@ final class BedrockMagicUi implements Listener, AutoCloseable {
   void fragmentInfo(Player p,FragmentDefinition definition,int level){show(p,"欠片の詳細",String.join("\n\n",net.monacraft.spellforge.catalog.FragmentDetails.lines(definition,level,true)),List.of(new Choice("編集中の回路へ",()->editor.resume(p)),new Choice("魔術メニューへ",()->root(p)),new Choice("閉じる",()->{})));}
 
   void root(Player p) {
-    show(p,"魔術メニュー","有効化した魔術を選び、ボタンから発動できます。魔術装備は廃止されました。",
+    show(p,"魔術メニュー","空手で素早く2回しゃがむ → 魔術を選ぶ → 空手のタップ・攻撃で発動。\n使用操作に対応する端末では使用ボタンでも発動できます。",
       List.of(new Choice("有効な魔術を選択","spell",()->editor.activeSpells(p,0)),
        new Choice("選択した魔術を発動","spell",()->castSelected(p)),
+       new Choice("空手のタップ発動: "+(tapEnabled(p)?"ON":"OFF"),()->{tapEnabled(p,!tapEnabled(p));root(p);}),
+       new Choice("操作案内",()->help(p)),
        new Choice("魔術の作成・編集","edit",()->editor.library(p,0)),
        new Choice("手持ちの欠片を登録","spell",()->{fragmentStorage.register(p,org.bukkit.inventory.EquipmentSlot.HAND,true);root(p);}),
        new Choice("旧装備の登録術式・記録を確認",()->rig.recovery(p,false)),
@@ -739,7 +753,8 @@ final class BedrockMagicUi implements Listener, AutoCloseable {
         p,
         "操作案内",
         "PE: ボタンをタップして選択・決定。Switch: 方向キーで選び決定ボタン。\n\n"
-            + "しゃがみ＋アイテム使用で装備設定。長杖は使用を長押しして離すと発動。\n\n"
+            + "空手で素早く2回しゃがむと選択画面。8件ずつ4ページ、最大32件です。\n魔術を選ぶとタップ発動がONになり、空手のタップ・攻撃操作で発動できます。採掘操作では発動しません。\n\n"
+            + "誤発動を避けたい場合はメニューでタップ発動をOFFにしてください。画面の発動ボタン、または /msf cast は引き続き使用できます。\n\n"
             + "回路はマス・ノード・ポートを順に選択して編集します。自由なPCウィンドウやVR操作はありません。",
         List.of(new Choice("魔術を編集", () -> editor.library(p, 0)), new Choice("戻る", () -> root(p))));
   }
@@ -753,6 +768,7 @@ final class BedrockMagicUi implements Listener, AutoCloseable {
   @Override
   public void close() {
     gate.clear();
+    if (controls != null) controls.close();
     if (editor != null) editor.close();
   }
 }
