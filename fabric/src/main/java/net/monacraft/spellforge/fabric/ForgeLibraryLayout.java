@@ -32,18 +32,11 @@ record ForgeLibraryLayout(int x, int y, int width, int height, boolean wide) {
         return new Rect(x + 12 + index * (buttonWidth + 4), actionY(), buttonWidth, BUTTON_HEIGHT);
     }
     Rect footer(int index) {
-        if (width < 340) {
-            int buttonWidth = (width - 42) / 4;
-            return new Rect(x + 12 + index * (buttonWidth + 6), footerY(), buttonWidth, BUTTON_HEIGHT);
-        }
-        return switch (index) {
-            case 0 -> new Rect(x + 12, footerY(), 94, BUTTON_HEIGHT);
-            case 1 -> new Rect(x + 112, footerY(), 82, BUTTON_HEIGHT);
-            case 2 -> new Rect(x + width - 116, footerY(), 48, BUTTON_HEIGHT);
-            case 3 -> new Rect(x + width - 62, footerY(), 50, BUTTON_HEIGHT);
-            default -> throw new IllegalArgumentException("Unknown footer button");
-        };
+        int column=switch(index){case 0->0;case 1->1;case 4->2;case 5->3;case 2->4;case 3->5;default->throw new IllegalArgumentException("Unknown footer button");};
+        int buttonWidth=(width-44)/6;
+        return new Rect(x+12+column*(buttonWidth+4),footerY(),buttonWidth,BUTTON_HEIGHT);
     }
+
     record Rect(int x, int y, int width, int height) {
         int right() { return x + width; }
         int bottom() { return y + height; }

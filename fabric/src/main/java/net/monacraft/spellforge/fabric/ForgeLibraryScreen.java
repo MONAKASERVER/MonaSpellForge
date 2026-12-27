@@ -69,6 +69,8 @@ final class ForgeLibraryScreen extends Screen {
         button("装備管理", layout().footer(1), () -> minecraft.setScreen(new ForgeEquipmentScreen(this, token)));
         button("更新", layout().footer(2), () -> send(SpellForgeProtocol.Type.CIRCUIT_LIBRARY_REQ, null));
         button("閉じる", layout().footer(3), this::onClose);
+        button("欠片工房",layout().footer(4),()->openWorkshop(0));
+        button("ショップ",layout().footer(5),()->openWorkshop(3));
         button(wide() ? "選んだ魔術を編集" : "編集", layout().action(0),
                 () -> send(SpellForgeProtocol.Type.CIRCUIT_OPEN_REQ, selected)).active = summary() != null;
         String toggle = wide() ? summary() != null && summary().active() ? "自動発動を無効化" : "自動発動を有効化" : "有効 / 無効";
@@ -76,6 +78,7 @@ final class ForgeLibraryScreen extends Screen {
         button(deleteArmed != null ? "もう一度押して削除" : "魔術を削除", layout().action(2), this::delete).active = summary() != null;
         if (wide()) button("VS Code連携", layout().action(3), this::developer);
     }
+    private void openWorkshop(int tab){if(!MonaSpellForgeClient.workshopAvailable){status="サーバー側のalpha.41以降への更新が必要です";return;}minecraft.setScreen(new ForgeWorkshopScreen(this,token,tab));}
     private Button button(String text, ForgeLibraryLayout.Rect rect, Runnable action) {
         Button result = addRenderableWidget(Button.builder(Component.literal(ForgeTheme.fit(font, text, rect.width() - 8)), b -> action.run())
                 .bounds(rect.x(), rect.y(), rect.width(), rect.height()).build());

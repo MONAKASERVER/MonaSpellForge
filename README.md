@@ -1,5 +1,7 @@
 # MonaSpellForge
 
+alpha.41はMod工房に入門テンプレート3種、回路のカスタム欠片への圧縮、MONAでのプレイヤー間販売を追加します。内部は25ノードまで・入れ子禁止、魔力は35%削減（500→325）。購入品は購入者専用で転売・複製・再圧縮を禁止します。Fabric／NeoForge／Forge共通です。**Paperもalpha.41へ更新して再起動する必要があります。** [使い方・決済・移行・検証](docs/workshop-market-alpha41-ja.md)。
+
 alpha.40はMinecraft 26.1.2向けにNeoForge版・Forge版を追加します。回路編集・可動ウィンドウ・リング選択・命名・プレイ時の自動保存はFabric版と共通です。各ローダー用JARを1本だけ導入してください。[対応環境・導入・ビルド・制約](docs/multiloader-alpha40-ja.md)。
 
 Fabric alpha.39は「プレイ」へ戻る際、変更した回路を自動保存し、サーバーの保存完了を確認してからプレイへ移ります。Gキー、3画面側のプレイ操作も同じ処理を使います。保存失敗時は編集を保持します。[操作・保存確認・検証](docs/play-autosave-alpha39-ja.md)。alpha.38の自動更新対象で、サーバー再起動は不要です。

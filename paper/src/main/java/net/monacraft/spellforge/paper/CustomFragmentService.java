@@ -40,6 +40,7 @@ final class CustomFragmentService implements AutoCloseable {
   private final Connection connection;
   private final DefaultFragmentService fragments;
   private final SpellDatabase database;
+  private final CircuitCompiler costCompiler;
   private final Gson gson =
       new GsonBuilder()
           .registerTypeAdapter(
@@ -51,10 +52,14 @@ final class CustomFragmentService implements AutoCloseable {
           .create();
 
   CustomFragmentService(
-      org.bukkit.plugin.Plugin plugin, DefaultFragmentService fragments, SpellDatabase database)
+      org.bukkit.plugin.Plugin plugin,
+      DefaultFragmentService fragments,
+      SpellDatabase database,
+      net.monacraft.spellforge.catalog.FragmentCatalog catalog)
       throws Exception {
     this.fragments = fragments;
     this.database = database;
+    costCompiler = new CircuitCompiler(catalog);
     connection =
         DriverManager.getConnection(
             "jdbc:sqlite:" + plugin.getDataFolder().toPath().resolve("custom-fragments.sqlite"));
@@ -103,7 +108,34 @@ final class CustomFragmentService implements AutoCloseable {
                       && (Bukkit.getPlayer(outer.ownerId()) == null
                           || !Bukkit.getPlayer(outer.ownerId()).isOp()))
                 throw new IllegalArgumentException("CUSTOM_LICENSE: 使用許可がありません");
-              return t.body();
+              Circuit body = CompressionRules.clean(t.body());
+              CompressionRules.requireBody(body);
+              boolean operator =
+                  Bukkit.getPlayer(outer.ownerId()) != null
+                      && Bukkit.getPlayer(outer.ownerId()).isOp();
+              var compiled = costCompiler.compile(body, operator);
+              if (!compiled.valid()) throw new IllegalArgumentException("内部回路が無効です");
+              double cost = CompressionRules.discounted(compiled.spell().manaCost());
+              var nodes = new ArrayList<CircuitNode>();
+              boolean marked = false;
+              for (var n : body.nodes()) {
+                var params = new HashMap<>(n.parameters());
+                if (!marked && costCompilerCatalogCategory(n) != Category.TRIGGER) {
+                  params.put("macro_fixed_mana", Double.toString(cost));
+                  marked = true;
+                }
+                nodes.add(
+                    new CircuitNode(
+                        n.nodeId(),
+                        n.slotIndex(),
+                        n.fragmentInstanceId(),
+                        n.fragmentId(),
+                        n.level(),
+                        params,
+                        n.uiX(),
+                        n.uiY()));
+              }
+              return body.withContent(nodes, body.edges());
             }
           } catch (SQLException e) {
             throw new IllegalStateException(e);
@@ -112,6 +144,7 @@ final class CustomFragmentService implements AutoCloseable {
   }
 
   private boolean allowed(Template t, UUID owner) {
+    if (t.policy().equals("AUTHOR_SALE") && !t.author().equals(owner)) return owns(t, owner);
     if (t.policy().equals("TRANSFERABLE") && !t.author().equals(owner) && !owns(t, owner))
       return false;
     if (!allowedSingle(t, owner)) return false;
@@ -123,6 +156,7 @@ final class CustomFragmentService implements AutoCloseable {
   }
 
   private boolean canReceive(Template t, UUID owner) {
+    if (t.policy().equals("AUTHOR_SALE")) return false;
     if (!allowedSingle(t, owner)) return false;
     for (Reference ref : t.dependencies()) {
       Template dependency = get(ref.id(), ref.revision());
@@ -154,7 +188,7 @@ final class CustomFragmentService implements AutoCloseable {
     if (t.author().equals(owner)
         || t.policy().equals("PUBLIC")
         || t.policy().equals("TRANSFERABLE")) return true;
-    if (t.policy().equals("PRIVATE")) return false;
+    if (t.policy().equals("PRIVATE") || t.policy().equals("AUTHOR_SALE")) return false;
     try (PreparedStatement s =
         connection.prepareStatement("SELECT 1 FROM licenses WHERE template=? AND player=?")) {
       s.setString(1, t.id().toString());
@@ -167,10 +201,36 @@ final class CustomFragmentService implements AutoCloseable {
     }
   }
 
-  void createFromEquipment(Player player,Circuit body,net.monacraft.spellforge.api.CircuitService circuits){
-    if(body==null||!body.ownerId().equals(player.getUniqueId())||!(circuits instanceof DefaultCircuitService service?service.validate(body,player.isOp()):circuits.validate(body)).valid())throw new IllegalArgumentException("有効な所有術式を選択してください");
-    Template template=new Template(UUID.randomUUID(),1,player.getUniqueId(),body.name(),"賢者の石で生成した創造欠片","AMETHYST_SHARD","TRANSFERABLE",false,false,false,generation(body),operatorOnly(body),dependencies(body),expand(body));
-    try{put(template);issue(player,template);}catch(SQLException error){throw new IllegalStateException("欠片の保存に失敗しました",error);}
+  void createFromEquipment(
+      Player player, Circuit body, net.monacraft.spellforge.api.CircuitService circuits) {
+    if (body == null
+        || !body.ownerId().equals(player.getUniqueId())
+        || !(circuits instanceof DefaultCircuitService service
+                ? service.validate(body, player.isOp())
+                : circuits.validate(body))
+            .valid()) throw new IllegalArgumentException("有効な所有術式を選択してください");
+    Template template =
+        new Template(
+            UUID.randomUUID(),
+            1,
+            player.getUniqueId(),
+            body.name(),
+            "賢者の石で生成した創造欠片",
+            "AMETHYST_SHARD",
+            "TRANSFERABLE",
+            false,
+            false,
+            false,
+            generation(body),
+            operatorOnly(body),
+            dependencies(body),
+            expand(body));
+    try {
+      put(template);
+      issue(player, template);
+    } catch (SQLException error) {
+      throw new IllegalStateException("欠片の保存に失敗しました", error);
+    }
   }
 
   void command(Player p, String[] args, net.monacraft.spellforge.api.CircuitService circuits) {
@@ -442,6 +502,8 @@ final class CustomFragmentService implements AutoCloseable {
 
   private boolean operatorOnly(Circuit body) {
     for (CircuitNode node : body.nodes()) {
+      if (node.parameters().containsKey("operator_mana_cost")
+          || Boolean.parseBoolean(node.parameters().get("requires_operator"))) return true;
       if (net.monacraft.spellforge.catalog.ExpansionCatalog.operatorOnly(node.fragmentId()))
         return true;
       if (node.fragmentId().equals("CUSTOM_FRAGMENT")) {
@@ -453,19 +515,12 @@ final class CustomFragmentService implements AutoCloseable {
   }
 
   private int generation(Circuit body) {
-    if (body.nodes().stream().anyMatch(n -> n.fragmentId().equals("ARCSYS_CORE")))
-      throw new IllegalArgumentException("演算核は個別のDBバインドを持つため創造欠片へ封入できません");
-    int depth = 1;
-    for (CircuitNode node : body.nodes())
-      if (node.fragmentId().equals("CUSTOM_FRAGMENT")) {
-        Template t = templateFor(node.fragmentInstanceId(), body.ownerId());
-        if (t == null) throw new IllegalArgumentException("内部欠片の使用権がありません");
-        depth = Math.max(depth, t.generation() + 1);
-        if (!t.copyable() && !t.author().equals(body.ownerId()))
-          throw new IllegalArgumentException("内部欠片は複製禁止です");
-      }
-    if (depth > 3) throw new IllegalArgumentException("創造欠片の入れ子は3階層までです");
-    return depth;
+    CompressionRules.requireBody(body);
+    return 1;
+  }
+
+  private Category costCompilerCatalogCategory(CircuitNode n) {
+    return fragments.getDefinition(n.fragmentId()).category();
   }
 
   Map<String, String> names(UUID owner, Set<UUID> instances) {
@@ -489,6 +544,7 @@ final class CustomFragmentService implements AutoCloseable {
   }
 
   private void put(Template t) throws SQLException {
+    CompressionRules.requireBody(t.body());
     if (t.name().isBlank() || t.name().length() > 64 || t.description().length() > 256)
       throw new IllegalArgumentException("名前は1～64文字、説明は256文字までです");
     try (PreparedStatement s =
@@ -529,6 +585,107 @@ final class CustomFragmentService implements AutoCloseable {
             net.kyori.adventure.text.Component.text(t.visible() ? "内部公開" : "内部非公開")));
     item.setItemMeta(meta);
     p.getInventory().addItem(item);
+  }
+
+  List<Template> authored(UUID owner, int page) {
+    var result = new ArrayList<Template>();
+    try (var q =
+        connection.prepareStatement(
+            "SELECT json FROM templates t WHERE author=? AND revision=(SELECT MAX(revision) FROM"
+                + " templates x WHERE x.id=t.id) ORDER BY rowid DESC LIMIT 8 OFFSET ?")) {
+      q.setString(1, owner.toString());
+      q.setInt(2, Math.max(0, page) * 8);
+      try (var rows = q.executeQuery()) {
+        while (rows.next()) result.add(gson.fromJson(rows.getString(1), Template.class));
+      }
+    } catch (SQLException e) {
+      throw new IllegalStateException(e);
+    }
+    return result;
+  }
+
+  Template compress(Player player, Circuit source, String name, String description, UUID request) {
+    generation(source);
+    if (!source.ownerId().equals(player.getUniqueId()))
+      throw new IllegalArgumentException("自分の保存済み回路を選択してください");
+    var result = costCompiler.compile(source, player.isOp());
+    if (!result.valid()) throw new IllegalArgumentException("回路の検証を通してから圧縮してください");
+    UUID id =
+        UUID.nameUUIDFromBytes(
+            (player.getUniqueId() + ":compress:" + request)
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    Template t = get(id, 1);
+    if (t == null) {
+      t =
+          new Template(
+              id,
+              1,
+              player.getUniqueId(),
+              name,
+              description,
+              "AMETHYST_SHARD",
+              (operatorOnly(source) || !costCompiler.compile(source).valid())
+                  ? "PRIVATE"
+                  : "AUTHOR_SALE",
+              false,
+              false,
+              false,
+              1,
+              (operatorOnly(source) || !costCompiler.compile(source).valid()),
+              List.of(),
+              CompressionRules.clean(source));
+      try {
+        put(t);
+      } catch (SQLException e) {
+        throw new IllegalStateException(e);
+      }
+    }
+    grantVirtual(player.getUniqueId(), t.id(), t.revision(), id);
+    return t;
+  }
+
+  void grantVirtual(UUID owner, UUID template, int revision, UUID instance) {
+    Template t = Objects.requireNonNull(get(template, revision), "欠片が見つかりません");
+    if (!t.author().equals(owner) && !t.policy().equals("AUTHOR_SALE"))
+      throw new IllegalArgumentException("販売用の使用権ではありません");
+    if (t.operatorOnly() && !t.author().equals(owner)) throw new IllegalArgumentException("OP専用です");
+    CompressionRules.requireBody(t.body());
+    try (var q = connection.prepareStatement("INSERT OR IGNORE INTO tokens VALUES(?,?,?,?)")) {
+      q.setString(1, instance.toString());
+      q.setString(2, template.toString());
+      q.setInt(3, revision);
+      q.setString(4, owner.toString());
+      q.executeUpdate();
+    } catch (SQLException e) {
+      throw new IllegalStateException(e);
+    }
+    Template actual = templateFor(instance, owner);
+    if (actual == null || !actual.id().equals(template) || actual.revision() != revision)
+      throw new IllegalArgumentException("欠片の使用権が一致しません");
+    database.grantStoredCustom(owner, instance, "workshop:" + template + ":" + revision);
+  }
+
+  void recoverCompressions(UUID owner) {
+    // Compression tokens use the template UUID; paid purchase tokens use their order UUID.
+    try (var q =
+        connection.prepareStatement(
+            "SELECT template,revision,instance FROM tokens WHERE owner=? AND instance=template")) {
+      q.setString(1, owner.toString());
+      try (var r = q.executeQuery()) {
+        while (r.next())
+          database.grantStoredCustom(
+              owner,
+              UUID.fromString(r.getString(3)),
+              "workshop:" + r.getString(1) + ":" + r.getInt(2));
+      }
+    } catch (SQLException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  double originalMana(Template t) {
+    var r = costCompiler.compile(t.body(), t.operatorOnly());
+    return r.valid() ? r.spell().manaCost() : 0;
   }
 
   @Override

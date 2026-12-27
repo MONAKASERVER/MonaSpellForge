@@ -42,6 +42,8 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
     private final ArcSysService arcSys;
     private final SpellEquipmentService equipment;
     private MagicEquipmentService magicEquipment;
+    private WorkshopService workshop;
+    void attachWorkshop(WorkshopService service){workshop=service;}
     private final Set<UUID> magicClients = ConcurrentHashMap.newKeySet();
     private final Gson gson = new GsonBuilder()
             .registerTypeAdapter(Instant.class, (com.google.gson.JsonSerializer<Instant>)
@@ -120,7 +122,7 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
                 if(hello.contains("magic-equipment=1"))magicClients.add(player.getUniqueId());else magicClients.remove(player.getUniqueId());
                 String helloToken = sessions.open(player.getUniqueId());
                 send(player, new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.HELLO_ACK, frame.requestId(),
-                        helloToken, null, 0, "1"));
+                        helloToken, null, 0, workshop==null?"1":"1;workshop=1"));
                 return;
             }
 
@@ -128,6 +130,19 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
             if (token == null || !token.equals(frame.sessionToken())) {
                 error(player, frame, "INVALID_SESSION");
                 return;
+            }
+
+            if(frame.type()==SpellForgeProtocol.Type.WORKSHOP_REQ||frame.type()==SpellForgeProtocol.Type.WORKSHOP_ACTION){
+                if(workshop==null){error(player,frame,"WORKSHOP_UNAVAILABLE");return;}
+                var request=frame.payload().isBlank()?new com.google.gson.JsonObject():com.google.gson.JsonParser.parseString(frame.payload()).getAsJsonObject();
+                int page=request.has("page")?request.get("page").getAsInt():0;String message="";
+                try{
+                    if(frame.type()==SpellForgeProtocol.Type.WORKSHOP_ACTION){
+                        if(WorkshopService.text(request,"action").equals("template")){Circuit created=workshop.template(player,WorkshopService.text(request,"id"),ownedFragments(player));send(player,new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.WORKSHOP_DATA,frame.requestId(),token,null,0,workshop.snapshot(player,page,"テンプレートを配置しました。保存すると必要な欠片を使用します").toString()));openCircuit(player,token,created);return;}
+                        message=workshop.action(player,frame.requestId(),request);
+                    }
+                }catch(IllegalArgumentException|IllegalStateException failure){message=java.util.Objects.toString(failure.getMessage(),"処理できませんでした");}
+                send(player,new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.WORKSHOP_DATA,frame.requestId(),token,null,0,workshop.snapshot(player,page,message).toString()));return;
             }
 
             if(frame.type()==SpellForgeProtocol.Type.MAGIC_EQUIP_REQ||frame.type()==SpellForgeProtocol.Type.MAGIC_EQUIP_ACTION){

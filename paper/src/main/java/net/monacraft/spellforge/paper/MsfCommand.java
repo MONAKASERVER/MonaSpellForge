@@ -27,6 +27,7 @@ final class MsfCommand implements CommandExecutor, TabCompleter {
             case "info","detail"->{if(args.length<2){sender.sendMessage("/msf info <欠片ID> [レベル]");break;}try{var definition=fragments.getDefinition(args[1]);if(definition==null)throw new IllegalArgumentException("不明な欠片IDです");int level=args.length>=3?Integer.parseInt(args[2]):1;if(level<1||level>definition.maxLevel())throw new IllegalArgumentException("レベルが範囲外です");if(sender instanceof Player p){if(bedrockUi!=null&&bedrockUi.isBedrock(p))bedrockUi.fragmentInfo(p,definition,level);else FragmentInfoBook.open(p,definition,level);}else for(String line:net.monacraft.spellforge.catalog.FragmentDetails.lines(definition,level,true))sender.sendMessage(line);}catch(IllegalArgumentException e){sender.sendMessage(e.getMessage());}}
             case "spell"->spell(sender,args);
             case "arc"->arc(sender,args);
+            case "market"->{if(plugin instanceof MonaSpellForgePlugin mona)mona.marketCommand(sender,args);}
             case "custom"->{if(sender instanceof Player p)customFragments.command(p,args,circuits);}
             case "signal"->{if(sender.isOp()&&args.length>=3){Player target=Bukkit.getPlayerExact(args[1]);if(target!=null)spells.signal(target,args[2].toUpperCase(Locale.ROOT));}}
             case "fragment"->fragment(sender,args);

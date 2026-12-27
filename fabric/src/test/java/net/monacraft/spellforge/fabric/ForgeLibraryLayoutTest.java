@@ -15,7 +15,7 @@ class ForgeLibraryLayoutTest {
                 for (int i = 0; i < layout.rows(); i++) { controls.add(layout.rowSelect(i)); controls.add(layout.rowRename(i)); }
                 for (int i = 0; i < 2; i++) controls.add(layout.pagination(i));
                 for (int i = 0; i < (layout.wide() ? 4 : 3); i++) controls.add(layout.action(i));
-                for (int i = 0; i < 4; i++) controls.add(layout.footer(i));
+                for (int i = 0; i < 6; i++) controls.add(layout.footer(i));
                 String size = width + "x" + height;
                 for (int i = 0; i < controls.size(); i++) {
                     var first = controls.get(i);

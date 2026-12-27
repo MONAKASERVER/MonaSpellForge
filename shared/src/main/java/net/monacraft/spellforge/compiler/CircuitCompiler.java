@@ -23,6 +23,7 @@ public final class CircuitCompiler {
 
     /** Operator circuits may exceed the normal editor budgets; structural safety limits remain. */
     public CompilationResult compile(Circuit circuit, boolean operator) {
+        circuit=CompressionRules.clean(circuit);
         List<ValidationIssue> issues = new ArrayList<>();
         int nodeLimit = operator ? 2048 : MAX_NODES;
         int edgeLimit = operator ? 8192 : MAX_EDGES;
@@ -104,7 +105,9 @@ public final class CircuitCompiler {
             }
         }
 
-        double mana = 0;
+        Set<String> prepaidMacros=new HashSet<>();
+        for(var n:circuit.nodes())if(n.parameters().containsKey("macro_fixed_mana"))prepaidMacros.add(n.parameters().get("macro_instance"));
+        double mana = 0, macroMana = 0, manaRepetitions=1;
         long runtime = 0;long repetitions=1;
         for (CircuitNode node : circuit.nodes()) {
             FragmentDefinition definition = resolved.get(node.nodeId());
@@ -112,21 +115,26 @@ public final class CircuitCompiler {
             LevelParameters level = definition.levels().get(node.level());
             String operatorMana = node.parameters().get("operator_mana_cost");
             double override = operator ? parseMana(operatorMana) : Double.NaN;
-            mana += Double.isFinite(override) ? override : level.manaCost(); runtime += level.runtimeCost();
+            boolean macro=node.parameters().containsKey("macro_instance")&&prepaidMacros.contains(node.parameters().get("macro_instance"));
+            if(macro) {String cost=node.parameters().get("macro_fixed_mana");if(cost!=null){double fixed=Double.parseDouble(cost);if(!Double.isFinite(fixed)||fixed<0)throw new IllegalArgumentException("Invalid trusted macro mana");macroMana+=fixed;}}
+            else mana += Double.isFinite(override) ? override : level.manaCost();
+            runtime += level.runtimeCost();
+            if(definition.id().equals("REPEAT")&&!macro)manaRepetitions=Math.min(Integer.MAX_VALUE,manaRepetitions*Math.min(8,Math.max(1,parseInt(node.parameters().get("count"),node.level()+1))));
             if(definition.id().equals("REPEAT"))repetitions=Math.min(Integer.MAX_VALUE,repetitions*Math.min(8,Math.max(1,parseInt(node.parameters().get("count"),node.level()+1))));
         }
-        runtime=Math.min(Integer.MAX_VALUE,runtime*repetitions);mana*=repetitions;
-        CircuitNode heal = circuit.nodes().stream().filter(node -> (node.fragmentId().equals("HEAL")||node.fragmentId().equals("VITALITY"))).findFirst().orElse(null);
+        runtime=Math.min(Integer.MAX_VALUE,runtime*repetitions);mana*=manaRepetitions;
+        CircuitNode heal = circuit.nodes().stream().filter(node -> !node.parameters().containsKey("macro_instance")&&(node.fragmentId().equals("HEAL")||node.fragmentId().equals("VITALITY"))).findFirst().orElse(null);
         boolean customHealMana = operator && heal != null && parseMana(heal.parameters().get("operator_mana_cost")) >= 0;
         if (!customHealMana && heal != null && resolved.containsKey(heal.nodeId()) && resolved.get(heal.nodeId()).levels().containsKey(heal.level())) {
             double healing = resolved.get(heal.nodeId()).levels().get(heal.level()).power();
-            CircuitNode power = circuit.nodes().stream().filter(node -> node.fragmentId().equals("POWER")).findFirst().orElse(null);
+            CircuitNode power = circuit.nodes().stream().filter(node -> !node.parameters().containsKey("macro_instance")&&node.fragmentId().equals("POWER")).findFirst().orElse(null);
             if (power != null) healing *= 1 + power.level() * 0.22;
-            healing *= circuit.nodes().stream().anyMatch(node -> node.fragmentId().equals("AMPLIFY_X4")) ? 4
-                    : circuit.nodes().stream().anyMatch(node -> node.fragmentId().equals("AMPLIFY_X3")) ? 3
-                    : circuit.nodes().stream().anyMatch(node -> node.fragmentId().equals("AMPLIFY_X2")) ? 2 : 1;
+            healing *= circuit.nodes().stream().anyMatch(node -> !node.parameters().containsKey("macro_instance")&&node.fragmentId().equals("AMPLIFY_X4")) ? 4
+                    : circuit.nodes().stream().anyMatch(node -> !node.parameters().containsKey("macro_instance")&&node.fragmentId().equals("AMPLIFY_X3")) ? 3
+                    : circuit.nodes().stream().anyMatch(node -> !node.parameters().containsKey("macro_instance")&&node.fragmentId().equals("AMPLIFY_X2")) ? 2 : 1;
             mana = Math.max(mana, Math.ceil(healing / 5.0) * 200.0);
         }
+        mana += macroMana*manaRepetitions;
         if (!operator && runtime > MAX_RUNTIME_COST) error(issues, "RUNTIME_BUDGET", null, "実行負荷 " + runtime + " が上限 " + MAX_RUNTIME_COST + " を超えています", "反復・分裂・高負荷ノードを減らしてください");
         if (issues.stream().anyMatch(issue -> issue.severity() == Severity.ERROR)) return new CompilationResult(null, issues);
         List<CircuitNode> execution = order.stream().map(nodes::get).toList();

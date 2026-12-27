@@ -37,6 +37,7 @@ loom {
         named("client") {
             if (project.hasProperty("workspacePreview")) {
                 vmArg("-Dmonaspellforge.preview=true")
+                if(project.hasProperty("previewWorkshop"))vmArg("-Dmonaspellforge.previewWorkshop=true")
                 if(project.hasProperty("previewNetwork"))vmArg("-Dmonaspellforge.previewNetwork=true")
                 if(project.hasProperty("previewPlayAutosave"))vmArg("-Dmonaspellforge.previewPlayAutosave=true")
                 if(project.hasProperty("previewUpdater"))vmArg("-Dmonaspellforge.previewUpdater=true")

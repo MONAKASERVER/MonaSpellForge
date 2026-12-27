@@ -4,7 +4,7 @@ import java.util.*;
 import java.util.function.Function;
 import net.monacraft.spellforge.model.SpellModel.*;
 
-/** Expands immutable macro snapshots, including EXEC boundary wiring and nested cost accounting. */
+/** Expands immutable macro snapshots, including EXEC boundary wiring; nested macros are rejected. */
 public final class CustomFragmentExpander {
   public static Circuit expand(Circuit outer, Function<CircuitNode, Circuit> resolve) {
     return expand(outer, resolve, 0, new HashSet<>());
@@ -16,8 +16,9 @@ public final class CustomFragmentExpander {
     List<CircuitEdge> edges = new ArrayList<>(outer.edges());
     for (CircuitNode macro : outer.nodes())
       if (macro.fragmentId().equals("CUSTOM_FRAGMENT")) {
-        if (depth >= 3) throw new IllegalArgumentException("CUSTOM_DEPTH: カスタム欠片は3階層までです");
+        if (depth >= 1) throw new IllegalArgumentException("CUSTOM_DEPTH: カスタム欠片の入れ子はできません");
         Circuit body = Objects.requireNonNull(resolve.apply(macro), "カスタム欠片の使用許可がありません");
+        CompressionRules.requireBody(body);
         if (!path.add(body.circuitId())) throw new IllegalArgumentException("CUSTOM_CYCLE: 循環参照です");
         body = expand(body, resolve, depth + 1, path);
         path.remove(body.circuitId());

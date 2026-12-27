@@ -423,6 +423,20 @@ final class SpellDatabase implements AutoCloseable {
         } catch (SQLException error) { throw new IllegalStateException(error); }
     }
 
+    /** Idempotent virtual grant. Existing consumed/embedded instances are never re-created. */
+    synchronized void grantStoredCustom(UUID owner,UUID instance,String source) {
+        try {connection.setAutoCommit(false);try {
+            try(var q=connection.prepareStatement("SELECT owner_uuid,fragment_id FROM fragment_issuance WHERE instance_uuid=?")) {
+                q.setString(1,instance.toString());try(var r=q.executeQuery()){if(r.next()){if(!r.getString(1).equals(owner.toString())||!r.getString(2).equals("CUSTOM_FRAGMENT"))throw new IllegalArgumentException("使用権の所有者が一致しません");connection.commit();return;}}
+            }
+            if(storedFragmentCount(owner,"CUSTOM_FRAGMENT")>=255)throw new IllegalArgumentException("所持欠片の上限です。欠片を使用してから受け取ってください");
+            recordIssuance(new FragmentInstance(instance,"CUSTOM_FRAGMENT",1,owner,source,Instant.now()),source);
+            try(var i=connection.prepareStatement("INSERT INTO stored_fragments(instance_uuid,owner_uuid,fragment_id,level,stored_at) VALUES(?,?,'CUSTOM_FRAGMENT',1,?)")){i.setString(1,instance.toString());i.setString(2,owner.toString());i.setLong(3,System.currentTimeMillis());i.executeUpdate();}
+            connection.commit();
+        }catch(Exception e){connection.rollback();throw e;}finally{connection.setAutoCommit(true);}}
+        catch(SQLException e){throw new IllegalStateException("欠片を保管できません",e);}
+    }
+
     synchronized StoreFragmentResult storeFragment(FragmentInstance instance) {
         try {
             connection.setAutoCommit(false);

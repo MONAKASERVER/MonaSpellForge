@@ -31,6 +31,8 @@ public final class MonaSpellForgePlugin extends JavaPlugin {
     private BedrockMagicUi bedrockUi;
 
     private CustomFragmentService customFragments;
+    private WorkshopService workshop;
+    void marketCommand(org.bukkit.command.CommandSender sender,String[] args){if(workshop==null){sender.sendMessage("欠片ショップは現在利用できません");return;}workshop.admin(sender,args);}
     @Override public void onEnable() {
         try {
             saveDefaultConfig();
@@ -40,7 +42,7 @@ public final class MonaSpellForgePlugin extends JavaPlugin {
             database = new SpellDatabase(getDataFolder().toPath().resolve(getConfig().getString("database.file","monaspellforge.sqlite")));
             IntegrityService integrity = new IntegrityService(getConfig().getString("security.hmac-secret"));
             DefaultFragmentService fragments = new DefaultFragmentService(this,catalog,integrity,database);
-            customFragments = new CustomFragmentService(this,fragments,database);
+            customFragments = new CustomFragmentService(this,fragments,database,catalog);
             CircuitCompiler compiler = new CircuitCompiler(catalog,customFragments::expand);
             DefaultCircuitService circuits = new DefaultCircuitService(database,compiler);
             CircuitEmbeddingService embedding = new CircuitEmbeddingService(circuits,fragments,database);
@@ -70,6 +72,7 @@ public final class MonaSpellForgePlugin extends JavaPlugin {
             ProtocolBridge bridge = new ProtocolBridge(this,circuits,fragments,embedding,database,spells,arcSys,equipment);
             magicEquipment = new MagicEquipmentService(this,database,equipment,mana);
             magicEquipment.sockets(new EquipmentSocketService(database,stones,mana));
+            try{workshop=new WorkshopService(this,customFragments,circuits);bridge.attachWorkshop(workshop);}catch(Exception failure){getLogger().warning("Workshop unavailable; existing spell features remain enabled: "+failure.getMessage());}
             bridge.attachMagicEquipment(magicEquipment);magicEquipment.detailIntegration(bridge::openMagicEquipmentDetail);
             magicEquipment.integrations(bridge::openMagicEquipment,(player,id)->{
                 if(bridge.openOwnedEditor(player,id))return true;
@@ -120,7 +123,7 @@ public final class MonaSpellForgePlugin extends JavaPlugin {
             getLogger().severe("MonaSpellForge could not start: "+error.getMessage());error.printStackTrace();Bukkit.getPluginManager().disablePlugin(this);
         }
     }
-    @Override public void onDisable(){if(bedrockUi!=null)bedrockUi.close();if(equipmentRuntime!=null)equipmentRuntime.close();if(magicEquipment!=null)magicEquipment.close();if(customFragments!=null)try{customFragments.close();}catch(Exception e){getLogger().warning(e.toString());}if(equipment!=null)equipment.close();if(webEditor!=null)webEditor.close();if(arcRuntime!=null)arcRuntime.close();if(spells!=null)spells.shutdown();if(hud!=null)hud.close();if(mana!=null)mana.close();if(database!=null)try{database.close();}catch(Exception e){getLogger().warning("DB close failed: "+e.getMessage());}}
+    @Override public void onDisable(){if(workshop!=null)try{workshop.close();}catch(Exception e){getLogger().warning(e.toString());}if(bedrockUi!=null)bedrockUi.close();if(equipmentRuntime!=null)equipmentRuntime.close();if(magicEquipment!=null)magicEquipment.close();if(customFragments!=null)try{customFragments.close();}catch(Exception e){getLogger().warning(e.toString());}if(equipment!=null)equipment.close();if(webEditor!=null)webEditor.close();if(arcRuntime!=null)arcRuntime.close();if(spells!=null)spells.shutdown();if(hud!=null)hud.close();if(mana!=null)mana.close();if(database!=null)try{database.close();}catch(Exception e){getLogger().warning("DB close failed: "+e.getMessage());}}
     java.util.Map<String,String> customNames(org.bukkit.entity.Player p,java.util.Set<java.util.UUID> instances){return customFragments.names(p.getUniqueId(),instances);}
     private void saveResourceIfMissing(String name){if(!new File(getDataFolder(),name).exists())saveResource(name,false);}
     private FragmentCatalog configuredCatalog() {

@@ -25,6 +25,7 @@ public final class SmokePlugin extends JavaPlugin implements Listener {
   public void onEnable() {
     if (!getServer().getIp().equals("127.0.0.1"))
       throw new IllegalStateException("Smoke tests require a loopback-only server");
+    if(Boolean.getBoolean("monaspellforge.workshopSmoke")){getServer().getScheduler().runTaskLater(this,()->WorkshopSmoke.run(this),20);return;}
     getServer().getPluginManager().registerEvents(this, this);
     if(Boolean.getBoolean("monaspellforge.descriptionSmoke")){
       Bukkit.getScheduler().runTaskLater(this,()->{
