@@ -1,5 +1,7 @@
 # MonaSpellForge
 
+alpha.47は通常魔術を最大32件まで同時有効化し、装備なしのR選択と1〜4の4ページ切替（各8件）に対応します。選択後の右クリックは手動発動、自動トリガーは有効な全回路が対象です。統合版のタップ・明示登録と自作欠片のイベント経路も修正します。Paper・Mod双方の更新とMain再起動が必要です。[操作・保存・負荷・検証](docs/active-spells-bedrock-alpha47-ja.md)。
+
 alpha.46は自作欠片を単独配置したときに内部トリガーで発動できるようにします。外部exec_in接続にも対応し、購入した欠片一覧から配置・既存回路の編集を直接開けます。alpha.45の管理機能も含みます。Paper・Mod双方の更新とMain再起動が必要です。[操作・仕様・検証](docs/custom-fragment-trigger-alpha46-ja.md)。
 
 alpha.45は創造欠片の管理画面を追加します。同じIDでの改版、過去版、検索、保管数・出品状況、非表示と復帰に対応し、重複圧縮を防ぎます。旧版・既存配布品は維持します。Paper・Mod双方の更新とMain再起動が必要です。[操作・仕様・検証](docs/custom-fragment-management-alpha45-ja.md)。

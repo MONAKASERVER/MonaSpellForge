@@ -32,6 +32,11 @@ final class BedrockMagicUi implements Listener, AutoCloseable {
   private final EditorGui legacy;
   private final BedrockFormGate gate = new BedrockFormGate();
   private BedrockCircuitUi editor;
+  private DefaultSpellService spells;
+  void spells(DefaultSpellService service){spells=service;}
+  void castSelected(Player p){var result=spells.castActive(p,"RIGHT_CLICK");p.sendMessage(Component.text(result.message(),result.accepted()?NamedTextColor.AQUA:NamedTextColor.RED));}
+  private FragmentStorageService fragmentStorage;
+  void fragmentStorage(FragmentStorageService service){fragmentStorage=service;}
 
   BedrockMagicUi(
       Plugin plugin, MagicEquipmentService rig, SpellEquipmentService equipment, EditorGui legacy)
@@ -207,6 +212,9 @@ final class BedrockMagicUi implements Listener, AutoCloseable {
     choices.add(new Choice("装着構成", "equipment", () -> slots(p)));
     choices.add(new Choice("所持する魔術装備", "equipment", () -> items(p, null)));
     choices.add(new Choice("手に持った装備の術式を選ぶ", "spell", () -> heldSpells(p)));
+    choices.add(new Choice("手持ちの欠片を登録", "spell", ()->{fragmentStorage.register(p,org.bukkit.inventory.EquipmentSlot.HAND,true);root(p);}));
+    choices.add(new Choice("装備なしで使う魔術を選択", "spell", ()->editor.activeSpells(p,0)));
+    choices.add(new Choice("選択した魔術を発動", "spell", ()->castSelected(p)));
     choices.add(new Choice("魔術の作成・編集", "edit", () -> editor.library(p, 0)));
     choices.add(new Choice("装備セット", "save", () -> sets(p)));
     choices.add(

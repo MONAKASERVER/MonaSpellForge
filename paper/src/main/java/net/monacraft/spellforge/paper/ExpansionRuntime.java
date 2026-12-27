@@ -38,17 +38,18 @@ final class ExpansionRuntime implements Listener, TargetPipeline.History {
   private final Set<UUID> nested = new HashSet<>();
   private final BukkitTask task;
 
-  private record TriggerPlan(UUID circuit,long revision,boolean operator,CircuitNode trigger){}
+  private record TriggerPlan(UUID owner,UUID circuit,long revision,boolean operator,CircuitNode trigger){}
   private final Map<UUID,TriggerPlan> triggerPlans=new HashMap<>();
+  boolean matchesTrigger(Player player,Circuit circuit,String signal){var trigger=activeTrigger(player,circuit);return trigger!=null&&trigger.fragmentId().equals(signal);}
   private CircuitNode activeTrigger(Player player,Circuit active){
-    var cached=triggerPlans.get(player.getUniqueId());
+    var cached=triggerPlans.get(active.circuitId());
     if(cached!=null&&cached.circuit().equals(active.circuitId())&&cached.revision()==active.revision()&&cached.operator()==player.isOp())return cached.trigger();
     List<CircuitNode> nodes=active.nodes();
     if(nodes.stream().anyMatch(n->n.fragmentId().equals("CUSTOM_FRAGMENT"))){
       var compiled=spells.compileEquipment(player,active);nodes=compiled==null?List.of():compiled.executionOrder();
     }
-    var trigger=nodes.stream().filter(n->n.fragmentId().startsWith("ON_")||n.fragmentId().equals("PERIODIC_SIGNAL")).findFirst().orElse(null);
-    triggerPlans.put(player.getUniqueId(),new TriggerPlan(active.circuitId(),active.revision(),player.isOp(),trigger));
+    var trigger=nodes.stream().filter(n->net.monacraft.spellforge.compiler.CustomFragmentExpander.isTrigger(n.fragmentId())).findFirst().orElse(null);
+    triggerPlans.put(active.circuitId(),new TriggerPlan(player.getUniqueId(),active.circuitId(),active.revision(),player.isOp(),trigger));
     return trigger;
   }
 
@@ -444,16 +445,15 @@ final class ExpansionRuntime implements Listener, TargetPipeline.History {
   void emit(Player player, String trigger) {
     spells.equipmentSignal(player,trigger);
     if (!player.isOnline() || player.isDead() || nested.contains(player.getUniqueId())) return;
-    String key = player.getUniqueId() + ":" + trigger;
-    long now = System.currentTimeMillis();
-    Circuit active = database.activeCircuit(player.getUniqueId()).orElse(null);
-    CircuitNode signal =
-        active == null
-            ? null
-            : active.nodes().stream()
-                .filter(n -> n.fragmentId().equals(trigger))
-                .findFirst()
-                .orElse(null);
+    for(var active:database.activeCircuits(player.getUniqueId()))emitCircuit(player,trigger,active);
+  }
+
+  private void emitCircuit(Player player,String trigger,Circuit active){
+    if(!player.isOnline()||player.isDead()||nested.contains(player.getUniqueId()))return;
+    String key=player.getUniqueId()+":"+active.circuitId()+":"+trigger;
+    long now=System.currentTimeMillis();
+    CircuitNode signal=activeTrigger(player,active);
+    if(signal!=null&&!signal.fragmentId().equals(trigger))signal=null;
     if (signal == null) return;
     if (now < cooldown.getOrDefault(key, 0L)) return;
     cooldown.put(
@@ -478,7 +478,7 @@ final class ExpansionRuntime implements Listener, TargetPipeline.History {
               Player p = Bukkit.getPlayer(owner);
               if (p != null && nested.add(owner))
                 try {
-                  spells.castActive(p, trigger);
+                  if(database.circuitActive(owner,active.circuitId()))spells.cast(p,active.circuitId(),trigger);
                 } finally {
                   nested.remove(owner);
                 }
@@ -919,45 +919,44 @@ final class ExpansionRuntime implements Listener, TargetPipeline.History {
           .getWorld()
           .spawnParticle(Particle.END_ROD, c.origin.clone().add(0, 1, 0), 2, .7, .2, .7, 0);
     }
-    triggerPlans.keySet().removeIf(id->Bukkit.getPlayer(id)==null);
-    for (Player p : Bukkit.getOnlinePlayers()) {
-      Circuit active = database.activeCircuit(p.getUniqueId()).orElse(null);
-      if (active == null) continue;
+    var enabledIds=new HashSet<UUID>();
+    var enemyObservations=new HashMap<UUID,Set<UUID>>();
+    for (Player p : Bukkit.getOnlinePlayers()) for(Circuit active:database.activeCircuits(p.getUniqueId())){
+      enabledIds.add(active.circuitId());
       CircuitNode trigger = activeTrigger(p,active);
       if (trigger == null) continue;
       String id = trigger.fragmentId();
-      if (id.equals("PERIODIC_SIGNAL")) emit(p, id);
+      if (id.equals("PERIODIC_SIGNAL")) emitCircuit(p,id,active);
       if (id.equals("ON_LOW_HP") || id.equals("ON_LOW_MANA")) {
         double fraction =
             id.equals("ON_LOW_HP")
                 ? p.getHealth() / Math.max(1, p.getMaxHealth())
                 : mana.current(p) / Math.max(1, mana.capacity(p));
         double threshold = number(trigger, "threshold", .25);
-        String k = p.getUniqueId() + ":" + id;
+        String k = p.getUniqueId()+":"+active.circuitId()+":"+id;
         boolean low = fraction < threshold;
         Boolean previous = edges.put(k, low);
-        if (low && Boolean.FALSE.equals(previous)) emit(p, id);
+        if (low && !Boolean.TRUE.equals(previous)) emitCircuit(p,id,active);
       }
       stationary.putIfAbsent(p.getUniqueId(), now);
       if (id.equals("ON_STATIONARY")) {
-        String k = p.getUniqueId() + ":stationary";
+        String k = p.getUniqueId()+":"+active.circuitId()+":stationary";
         boolean stopped =
             now - stationary.get(p.getUniqueId()) > number(trigger, "seconds", 3) * 1000;
         Boolean old = edges.put(k, stopped);
-        if (stopped && Boolean.FALSE.equals(old)) emit(p, id);
+        if (stopped && !Boolean.TRUE.equals(old)) emitCircuit(p,id,active);
       }
       if (id.equals("ON_ENEMY_ENTER") || id.equals("ON_ENEMY_EXIT")) {
-        Set<UUID> current = new HashSet<>();
-        for (Entity e : p.getNearbyEntities(8, 8, 8))
-          if (e instanceof LivingEntity living && safe(p, living, false))
-            current.add(e.getUniqueId());
-        Set<UUID> old = nearby.put(p.getUniqueId(), current);
+        Set<UUID> current=enemyObservations.computeIfAbsent(p.getUniqueId(),owner->{
+          var found=new HashSet<UUID>();for(Entity e:p.getNearbyEntities(8,8,8))if(e instanceof LivingEntity living&&safe(p,living,false))found.add(e.getUniqueId());return found;});
+        Set<UUID> old = nearby.put(active.circuitId(), current);
         if (old != null
             && (id.equals("ON_ENEMY_ENTER")
                 ? current.stream().anyMatch(e -> !old.contains(e))
-                : old.stream().anyMatch(e -> !current.contains(e)))) emit(p, id);
+                : old.stream().anyMatch(e -> !current.contains(e)))) emitCircuit(p,id,active);
       }
     }
+    triggerPlans.keySet().retainAll(enabledIds);nearby.keySet().retainAll(enabledIds);
   }
 
   @EventHandler
@@ -1010,27 +1009,14 @@ final class ExpansionRuntime implements Listener, TargetPipeline.History {
       hits.put(p.getUniqueId(), target.getUniqueId());
       if (!(direct instanceof Projectile)) {
         emit(p, "ON_HIT");
-        String combo = p.getUniqueId() + ":combo";
-        long now = System.currentTimeMillis();
-        double n =
-            now - cooldown.getOrDefault(combo, 0L) < 2000
-                ? threats.getOrDefault(combo, 0.0) + 1
-                : 1;
-        cooldown.put(combo, now);
-        threats.put(combo, n);
-        Circuit activeCombo = database.activeCircuit(p.getUniqueId()).orElse(null);
-        CircuitNode comboNode =
-            activeCombo == null
-                ? null
-                : activeCombo.nodes().stream()
-                    .filter(v -> v.fragmentId().equals("ON_COMBO"))
-                    .findFirst()
-                    .orElse(null);
-        int required =
-            comboNode == null ? 3 : (int) Math.max(1, Math.min(16, number(comboNode, "count", 3)));
-        if (n >= required) {
-          emit(p, "ON_COMBO");
-          threats.put(combo, 0.0);
+        long now=System.currentTimeMillis();
+        for(var active:database.activeCircuits(p.getUniqueId())){
+          var comboNode=activeTrigger(p,active);if(comboNode==null||!comboNode.fragmentId().equals("ON_COMBO"))continue;
+          String combo=p.getUniqueId()+":"+active.circuitId()+":combo";
+          double n=now-cooldown.getOrDefault(combo,0L)<2000?threats.getOrDefault(combo,0.0)+1:1;
+          cooldown.put(combo,now);threats.put(combo,n);
+          int required=(int)Math.max(1,Math.min(16,number(comboNode,"count",3)));
+          if(n>=required){emitCircuit(p,"ON_COMBO",active);threats.put(combo,0.0);}
         }
         if (e.isCritical()) emit(p, "ON_CRITICAL");
       }
@@ -1187,6 +1173,8 @@ final class ExpansionRuntime implements Listener, TargetPipeline.History {
     barriers.remove(owner);
     anchors.remove(owner);
     nearby.remove(owner);
+    var ownedPlans=triggerPlans.entrySet().stream().filter(e->e.getValue().owner().equals(owner)).map(Map.Entry::getKey).toList();
+    ownedPlans.forEach(id->{triggerPlans.remove(id);nearby.remove(id);});
     stationary.remove(owner);
     attackers.remove(owner);
     hits.remove(owner);
@@ -1196,6 +1184,7 @@ final class ExpansionRuntime implements Listener, TargetPipeline.History {
   }
 
   void clearAll() {
+    triggerPlans.clear();nearby.clear();
     for (Construct c : constructs) c.entities.forEach(Entity::remove);
     constructs.clear();
     stacks.clear();

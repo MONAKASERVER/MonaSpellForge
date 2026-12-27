@@ -50,7 +50,7 @@ final class EditorGui implements Listener {
 
     private void renderLibrary(Player player, int requestedPage) {
         List<Circuit> saved = circuits.getCircuits(player.getUniqueId());
-        UUID activeId = circuits.getActiveCircuit(player.getUniqueId()).map(Circuit::circuitId).orElse(null);
+        var activeIds=circuits.getActiveCircuits(player.getUniqueId()).stream().map(Circuit::circuitId).collect(java.util.stream.Collectors.toSet());
         int pages = Math.max(1, (saved.size() + 44) / 45);
         int page = Math.max(0, Math.min(requestedPage, pages - 1));
         LibraryHolder holder = new LibraryHolder(player.getUniqueId(), page);
@@ -66,7 +66,7 @@ final class EditorGui implements Listener {
             int index = page * 45 + slot;
             if (index >= saved.size()) break;
             Circuit circuit = saved.get(index);
-            boolean active = circuit.circuitId().equals(activeId);
+            boolean active = activeIds.contains(circuit.circuitId());
             List<String> lore = new ArrayList<>(List.of(
                     "状態: " + (active ? "有効" : "無効"),
                     "ノード: " + circuit.nodes().size() + "/25  配線: " + circuit.edges().size() + "/64",
@@ -256,8 +256,7 @@ final class EditorGui implements Listener {
         if (index >= saved.size()) return;
         Circuit circuit = saved.get(index);
         if (event.isShiftClick() && event.isLeftClick()) {
-            boolean active = circuits.getActiveCircuit(player.getUniqueId())
-                    .map(value -> value.circuitId().equals(circuit.circuitId())).orElse(false);
+            boolean active = circuits.getActiveCircuits(player.getUniqueId()).stream().anyMatch(value -> value.circuitId().equals(circuit.circuitId()));
             if (circuits instanceof DefaultCircuitService service ? service.setActive(circuit.circuitId(),player.getUniqueId(),!active,player.isOp()) : circuits.setActive(circuit.circuitId(), player.getUniqueId(), !active)) {
                 spells.cancel(player.getUniqueId());
                 player.sendMessage(Component.text("「" + circuit.name() + "」を" + (active ? "無効化" : "有効化") + "しました",

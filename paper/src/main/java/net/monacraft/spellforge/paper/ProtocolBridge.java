@@ -169,6 +169,12 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
             }
             if (frame.type() == SpellForgeProtocol.Type.EQUIPMENT_RING_REQ) {
                 SpellEquipmentService.EquipmentRingData data = equipment.radialData(player);
+                if(data==null){
+                    var active=database.activeCircuits(player.getUniqueId());
+                    var chosen=database.activeCircuit(player.getUniqueId()).map(Circuit::circuitId).orElse(null);
+                    int selected=0;for(int i=0;i<active.size();i++)if(active.get(i).circuitId().equals(chosen))selected=i;
+                    data=new SpellEquipmentService.EquipmentRingData("","有効な魔術 "+active.size()+"/32",active.stream().map(c->new SpellEquipmentService.RingEntry(c.circuitId().toString(),c.name())).toList(),selected);
+                }
                 if (data != null) send(player, new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.EQUIPMENT_RING_DATA,
                         frame.requestId(), token, null, 0, gson.toJson(data)));
                 return;
@@ -186,8 +192,9 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
             }
             if (frame.type() == SpellForgeProtocol.Type.EQUIPMENT_RING_SELECT) {
                 com.google.gson.JsonObject request = com.google.gson.JsonParser.parseString(frame.payload()).getAsJsonObject();
-                boolean selected = equipment.selectRadial(player, request.get("instanceId").getAsString(),
-                        request.get("circuitId").getAsString());
+                String instance=request.get("instanceId").getAsString();
+                boolean selected = instance.isEmpty()?database.selectCircuit(player.getUniqueId(),UUID.fromString(request.get("circuitId").getAsString())):equipment.selectRadial(player,instance,request.get("circuitId").getAsString());
+                if(selected&&instance.isEmpty())player.sendActionBar(net.kyori.adventure.text.Component.text("選択魔術: "+database.activeCircuit(player.getUniqueId()).orElseThrow().name()));
                 if (!selected) player.sendMessage("§c[MonaSpellForge] 魔術を選択できませんでした。装備か術式が変わった可能性があります。");
                 return;
             }
@@ -223,12 +230,11 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
                     error(player, frame, "CIRCUIT_NOT_FOUND");
                     return;
                 }
-                boolean currentlyActive = circuits.getActiveCircuit(player.getUniqueId())
-                        .map(active -> active.circuitId().equals(circuit.circuitId())).orElse(false);
+                boolean currentlyActive = circuits.getActiveCircuits(player.getUniqueId()).stream().anyMatch(active -> active.circuitId().equals(circuit.circuitId()));
                 boolean enable = !currentlyActive;
                 if (!(circuits instanceof DefaultCircuitService service ? service.setActive(circuit.circuitId(),player.getUniqueId(),enable,player.isOp()) : circuits.setActive(circuit.circuitId(), player.getUniqueId(), enable))) {
                     var validation=circuits instanceof DefaultCircuitService service ? service.validate(circuit,player.isOp()) : circuits.validate(circuit);
-                    error(player, frame, CircuitValidationFeedback.invalid(circuit,validation));
+                    error(player, frame, validation.valid()?"有効にできる魔術は最大32件です。不要な術式を無効にしてください":CircuitValidationFeedback.invalid(circuit,validation));
                     return;
                 }
                 spells.cancel(player.getUniqueId());
@@ -296,10 +302,10 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
     }
 
     private void sendLibrary(Player player, String token, String message, UUID requestId) {
-        UUID activeId = circuits.getActiveCircuit(player.getUniqueId()).map(Circuit::circuitId).orElse(null);
+        var activeIds=circuits.getActiveCircuits(player.getUniqueId()).stream().map(Circuit::circuitId).collect(java.util.stream.Collectors.toSet());
         List<CircuitSummary> summaries = circuits.getCircuits(player.getUniqueId()).stream()
                 .map(circuit -> new CircuitSummary(circuit.circuitId(), circuit.name(), circuit.revision(),
-                        circuit.nodes().size(), circuit.edges().size(), circuit.circuitId().equals(activeId), circuit.updatedAt()))
+                        circuit.nodes().size(), circuit.edges().size(), activeIds.contains(circuit.circuitId()), circuit.updatedAt()))
                 .toList();
         CircuitLibrary library = new CircuitLibrary(summaries, message);
         send(player, new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.CIRCUIT_LIBRARY,

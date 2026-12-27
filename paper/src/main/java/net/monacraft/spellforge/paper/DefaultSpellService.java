@@ -95,10 +95,14 @@ final class DefaultSpellService implements SpellService {
         this.expansion = new ExpansionRuntime(plugin,this,database,mana);
     }
 
-    CastResult castActive(Player player, String trigger) {
-        return database.activeCircuit(player.getUniqueId())
-                .map(circuit -> cast(player, circuit.circuitId(), trigger))
-                .orElseGet(() -> new CastResult(false, "NO_ACTIVE_CIRCUIT", "有効な魔術回路がありません", null));
+    CastResult castActive(Player player,String trigger){
+        if(trigger.equals("RIGHT_CLICK")||trigger.equals("MANUAL"))return database.activeCircuit(player.getUniqueId()).map(c->cast(player,c.circuitId(),"MANUAL")).orElseGet(()->new CastResult(false,"NO_ACTIVE_CIRCUIT","有効な魔術回路がありません",null));
+        CastResult result=new CastResult(false,"NO_MATCHING_TRIGGER","対応する有効な術式がありません",null);
+        for(var circuit:database.activeCircuits(player.getUniqueId())){
+            if(!expansion.matchesTrigger(player,circuit,trigger))continue;
+            var next=cast(player,circuit.circuitId(),trigger);
+            if(next.accepted()||!result.accepted()&&!next.code().equals("WRONG_TRIGGER"))result=next;
+        }return result;
     }
 
     @Override public CastResult cast(Player player, UUID circuitId, String trigger) {
@@ -148,9 +152,6 @@ final class DefaultSpellService implements SpellService {
         CompiledSpell spell = compilation.spell();
         final EquipmentCastContext equipmentContext=prepareFlight(player,spell,suppliedContext);
         if(expansion.blocksCast(player,spell))return reject("DOMAIN_RESTRICTED","この領域では指定の魔術が抑制されています");
-        CircuitNode absorption = node(spell, "DAMAGE_ABSORPTION");
-        if (absorption == null) damageAbsorptionLevels.remove(player.getUniqueId());
-        else damageAbsorptionLevels.put(player.getUniqueId(), absorption.level());
         String normalizedTrigger = trigger.toUpperCase(Locale.ROOT);
         boolean acceptsTrigger = spell.resolvedDefinitions().values().stream().anyMatch(d -> (d.category() == Category.TRIGGER||d.id().equals("PERIODIC_SIGNAL")) && d.id().equals(normalizedTrigger));
         if (!acceptsTrigger && !normalizedTrigger.equals("MANUAL")) return reject("WRONG_TRIGGER", "この発動条件には反応しません");
@@ -167,7 +168,7 @@ final class DefaultSpellService implements SpellService {
             armamentShiftCooldown.put(player.getUniqueId(), now + cdMs);
         }
         if (!player.isOp() && !budgets.canStart(spell.runtimeCost())) return reject("SERVER_BUDGET", "サーバー保護のため現在は発動できません");
-        if(equipmentContext!=null&&!budgets.equipment(player,spell.runtimeCost()))return reject("EQUIPMENT_BUDGET",budgets.equipmentRejection(player,spell.runtimeCost()));
+        if(!budgets.equipment(player,spell.runtimeCost()))return reject("EQUIPMENT_BUDGET",budgets.equipmentRejection(player,spell.runtimeCost()));
         double effectiveManaCost = spell.manaCost() * (equipmentContext==null?focusMultiplier:equipmentContext.manaMultiplier()) * expansion.manaMultiplier(player);
         CircuitNode coreLinkNode = node(spell, "CORE_LINK");
         if (coreLinkNode != null) {
@@ -739,13 +740,12 @@ final class DefaultSpellService implements SpellService {
     void absorbDamage(Player player, double finalDamage) {
         Integer cached = damageAbsorptionLevels.get(player.getUniqueId());
         if (cached == null) {
-            Circuit activeCircuit = database.activeCircuit(player.getUniqueId()).orElse(null);
-            if (activeCircuit != null) {
-                CompilationResult result = compiler.compile(activeCircuit, player.isOp());
-                CircuitNode fragment = result.valid() ? node(result.spell(), "DAMAGE_ABSORPTION") : null;
-                cached = fragment == null ? 0 : fragment.level();
-                damageAbsorptionLevels.put(player.getUniqueId(), cached);
-            } else cached = 0;
+            cached=0;
+            for(var activeCircuit:database.activeCircuits(player.getUniqueId())){
+                var result=compiler.compile(activeCircuit,player.isOp());var fragment=result.valid()?node(result.spell(),"DAMAGE_ABSORPTION"):null;
+                if(fragment!=null)cached=Math.max(cached,fragment.level());
+            }
+            damageAbsorptionLevels.put(player.getUniqueId(),cached);
         }
         int level = cached;
         if (level <= 0 || finalDamage <= 0) return;

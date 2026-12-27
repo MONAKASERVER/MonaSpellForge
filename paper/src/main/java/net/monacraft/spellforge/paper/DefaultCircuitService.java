@@ -58,6 +58,8 @@ final class DefaultCircuitService implements CircuitService {
     return database.deleteCircuit(circuitId, ownerId);
   }
 
+  @Override public List<Circuit> getActiveCircuits(UUID ownerId){return database.activeCircuits(ownerId);}
+  boolean isActive(UUID ownerId,UUID circuitId){return database.circuitActive(ownerId,circuitId);}
   @Override
   public Optional<Circuit> getActiveCircuit(UUID ownerId) {
     return database.activeCircuit(ownerId);

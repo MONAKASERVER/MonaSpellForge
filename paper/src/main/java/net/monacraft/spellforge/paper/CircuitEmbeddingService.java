@@ -97,7 +97,7 @@ final class CircuitEmbeddingService {
         }
 
         try {
-            Circuit saved = database.saveEmbedded(circuit, expectedRevision, newlyEmbedded, returnedNodes);
+            Circuit saved = database.saveEmbedded(circuit, expectedRevision, newlyEmbedded, returnedNodes,validation.valid());
             // Invalid drafts are persisted for editing, but must never remain the
             // active spell after an edit made them incomplete.
             if (!validation.valid()) database.setCircuitActive(saved.circuitId(), player.getUniqueId(), false);

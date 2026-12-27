@@ -37,11 +37,21 @@ final class BedrockCircuitUi implements AutoCloseable {
       list.add(new BedrockMagicUi.Choice("編集中の魔術へ戻る", () -> render(p)));
     if (drafts.containsKey(p.getUniqueId()))
       list.add(new BedrockMagicUi.Choice("編集中の回路を管理", () -> manage(p)));
+    var enabled=circuits.getActiveCircuits(p.getUniqueId()).stream().map(Circuit::circuitId).collect(java.util.stream.Collectors.toSet());
     for (var c : circuits.getCircuits(p.getUniqueId()))
       list.add(
           new BedrockMagicUi.Choice(
-              c.name() + " / rev " + c.revision(), "spell", () -> switchDraft(p, c)));
-    ui.page(p, "魔術一覧", "保存前の変更は退出時に破棄されます。", list, page, () -> ui.root(p));
+              (enabled.contains(c.circuitId())?"● 有効 ":"")+c.name() + " / rev " + c.revision(), "spell", () -> switchDraft(p, c)));
+    ui.page(p, "魔術一覧", "有効な魔術 "+enabled.size()+"/32。保存前の変更は退出時に破棄されます。", list, page, () -> ui.root(p));
+  }
+
+  void activeSpells(Player p,int page){
+    var active=circuits.getActiveCircuits(p.getUniqueId());var choices=new ArrayList<BedrockMagicUi.Choice>();
+    for(var c:active)choices.add(new BedrockMagicUi.Choice(c.name(),()->{
+      database.selectCircuit(p.getUniqueId(),c.circuitId());
+      ui.show(p,"選択魔術",c.name()+"\n右クリックで発動する魔術に選択しました。",List.of(new BedrockMagicUi.Choice("発動",()->ui.castSelected(p)),new BedrockMagicUi.Choice("魔術一覧へ",()->activeSpells(p,page)),new BedrockMagicUi.Choice("閉じる",()->{})));
+    }));
+    ui.page(p,"有効な魔術 "+active.size()+"/32","有効化した魔術から選択します。自動トリガーは全件が対象です。",choices,page,()->ui.root(p));
   }
 
   void open(Player p, Circuit c) {
@@ -86,12 +96,9 @@ final class BedrockCircuitUi implements AutoCloseable {
                 "有効・無効を切り替える",
                 () -> {
                   boolean active =
-                      circuits
-                          .getActiveCircuit(p.getUniqueId())
-                          .map(x -> x.circuitId().equals(c.circuitId()))
-                          .orElse(false);
+                      circuits.getActiveCircuits(p.getUniqueId()).stream().anyMatch(enabled -> enabled.circuitId().equals(c.circuitId()));
                   if (!(circuits instanceof DefaultCircuitService service ? service.setActive(c.circuitId(),p.getUniqueId(),!active,p.isOp()) : circuits.setActive(c.circuitId(), p.getUniqueId(), !active)))
-                    throw new IllegalArgumentException("先に構成を検証して保存してください");
+                    throw new IllegalArgumentException("有効な回路を保存してください。有効化は最大32件です");
                   render(p);
                 }),
             new BedrockMagicUi.Choice(

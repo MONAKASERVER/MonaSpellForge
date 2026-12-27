@@ -170,6 +170,11 @@ final class SpellDatabase implements AutoCloseable {
             statement.executeUpdate("INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES(1, unixepoch())");
             statement.executeUpdate("INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES(2, unixepoch())");
         }
+        ensureColumn("circuits","active_slot","INTEGER");
+        try(var st=connection.createStatement()){
+            st.executeUpdate("UPDATE circuits SET active_slot=0 WHERE active=1 AND active_slot IS NULL");
+            st.executeUpdate("CREATE TABLE IF NOT EXISTS spell_selection(owner_uuid TEXT PRIMARY KEY,circuit_uuid TEXT NOT NULL)");
+        }
         ensureColumn("fragment_issuance", "consumed_circuit_uuid", "TEXT");
         ensureColumn("fragment_issuance", "consumed_at", "INTEGER");
         ensureColumn("arc_revisions", "requirements", "TEXT NOT NULL DEFAULT ''");
@@ -257,11 +262,38 @@ final class SpellDatabase implements AutoCloseable {
         } catch (SQLException error) { throw new IllegalStateException(error); }
     }
 
-    synchronized Optional<Circuit> activeCircuit(UUID ownerId) {
-        try (PreparedStatement ps = connection.prepareStatement("SELECT circuit_json FROM circuits WHERE owner_uuid=? AND active=1 LIMIT 1")) {
-            ps.setString(1, ownerId.toString());
-            try (ResultSet rs = ps.executeQuery()) { return rs.next() ? Optional.of(gson.fromJson(rs.getString(1), Circuit.class)) : Optional.empty(); }
-        } catch (SQLException error) { throw new IllegalStateException(error); }
+    static final int MAX_ACTIVE_SPELLS=32;
+    synchronized List<Circuit> activeCircuits(UUID owner){
+        var result=new ArrayList<Circuit>();
+        try(var q=connection.prepareStatement("SELECT circuit_json FROM circuits WHERE owner_uuid=? AND active=1 ORDER BY active_slot,created_at,circuit_uuid LIMIT 32")){
+            q.setString(1,owner.toString());try(var r=q.executeQuery()){while(r.next())result.add(gson.fromJson(r.getString(1),Circuit.class));}
+        }catch(SQLException e){throw new IllegalStateException(e);}return result;
+    }
+    synchronized boolean circuitActive(UUID owner,UUID id){return activeCircuits(owner).stream().anyMatch(c->c.circuitId().equals(id));}
+    synchronized boolean selectCircuit(UUID owner,UUID id){
+        if(!circuitActive(owner,id))return false;
+        try(var q=connection.prepareStatement("INSERT INTO spell_selection VALUES(?,?) ON CONFLICT(owner_uuid) DO UPDATE SET circuit_uuid=excluded.circuit_uuid")){
+            q.setString(1,owner.toString());q.setString(2,id.toString());q.executeUpdate();return true;
+        }catch(SQLException e){throw new IllegalStateException(e);}
+    }
+    synchronized Optional<Circuit> activeCircuit(UUID ownerId){
+        try(var q=connection.prepareStatement("SELECT c.circuit_json FROM circuits c LEFT JOIN spell_selection s ON s.owner_uuid=c.owner_uuid AND s.circuit_uuid=c.circuit_uuid WHERE c.owner_uuid=? AND c.active=1 ORDER BY (s.circuit_uuid IS NOT NULL) DESC,c.active_slot,c.created_at,c.circuit_uuid LIMIT 1")){
+            q.setString(1,ownerId.toString());try(var r=q.executeQuery()){return r.next()?Optional.of(gson.fromJson(r.getString(1),Circuit.class)):Optional.empty();}
+        }catch(SQLException e){throw new IllegalStateException(e);}
+    }
+    private int activationSlot(UUID owner,UUID id,boolean activateInactive)throws SQLException{
+        try(var q=connection.prepareStatement("SELECT active,active_slot FROM circuits WHERE circuit_uuid=? AND owner_uuid=?")){
+            q.setString(1,id.toString());q.setString(2,owner.toString());try(var r=q.executeQuery()){
+                if(r.next()){if(r.getInt(1)==1)return r.getInt(2);if(!activateInactive)return -1;}
+            }
+        }
+        if(!activateInactive)return -1;
+        var used=new HashSet<Integer>();int activeCount=0;
+        try(var q=connection.prepareStatement("SELECT active_slot FROM circuits WHERE owner_uuid=? AND active=1")){
+            q.setString(1,owner.toString());try(var r=q.executeQuery()){while(r.next()){used.add(r.getInt(1));activeCount++;}}
+        }
+        if(activeCount>=MAX_ACTIVE_SPELLS)return -1;
+        for(int i=0;i<MAX_ACTIVE_SPELLS;i++)if(!used.contains(i))return i;return -1;
     }
 
     synchronized boolean setCircuitActive(UUID circuitId, UUID ownerId, boolean active) {
@@ -279,22 +311,14 @@ final class SpellDatabase implements AutoCloseable {
                     connection.rollback();
                     return false;
                 }
-                if (active) {
-                    try (PreparedStatement clear = connection.prepareStatement("UPDATE circuits SET active=0 WHERE owner_uuid=?")) {
-                        clear.setString(1, ownerId.toString());
-                        clear.executeUpdate();
-                    }
+                int slot=active?activationSlot(ownerId,circuitId,true):-1;
+                if(active&&slot<0){connection.rollback();return false;}
+                try(var update=connection.prepareStatement("UPDATE circuits SET active=?,active_slot=? WHERE circuit_uuid=? AND owner_uuid=?")){
+                    update.setInt(1,active?1:0);if(active)update.setInt(2,slot);else update.setNull(2,Types.INTEGER);
+                    update.setString(3,circuitId.toString());update.setString(4,ownerId.toString());
+                    if(update.executeUpdate()!=1){connection.rollback();return false;}
                 }
-                try (PreparedStatement update = connection.prepareStatement(
-                        "UPDATE circuits SET active=? WHERE circuit_uuid=? AND owner_uuid=?")) {
-                    update.setInt(1, active ? 1 : 0);
-                    update.setString(2, circuitId.toString());
-                    update.setString(3, ownerId.toString());
-                    if (update.executeUpdate() != 1) {
-                        connection.rollback();
-                        return false;
-                    }
-                }
+                if(active)selectCircuit(ownerId,circuitId);
                 connection.commit();
                 return true;
             } catch (RuntimeException | SQLException error) {
@@ -321,17 +345,18 @@ final class SpellDatabase implements AutoCloseable {
                 long revision = actual == null ? 1 : actual + 1;
                 Circuit saved = new Circuit(circuit.circuitId(), circuit.ownerId(), circuit.name(), revision, circuit.schemaVersion(),
                         circuit.nodes(), circuit.edges(), circuit.createdAt(), java.time.Instant.now());
-                try (PreparedStatement clear = connection.prepareStatement("UPDATE circuits SET active=0 WHERE owner_uuid=?")) {
-                    clear.setString(1, circuit.ownerId().toString()); clear.executeUpdate();
-                }
+                int activeSlot=activationSlot(circuit.ownerId(),circuit.circuitId(),actual==null);
+
                 try (PreparedStatement upsert = connection.prepareStatement("""
-                    INSERT INTO circuits(circuit_uuid,owner_uuid,name,revision,schema_version,circuit_json,active,created_at,updated_at)
-                    VALUES(?,?,?,?,?,?,1,?,?) ON CONFLICT(circuit_uuid) DO UPDATE SET name=excluded.name,revision=excluded.revision,
-                    schema_version=excluded.schema_version,circuit_json=excluded.circuit_json,active=1,updated_at=excluded.updated_at""")) {
+                    INSERT INTO circuits(circuit_uuid,owner_uuid,name,revision,schema_version,circuit_json,active,created_at,updated_at,active_slot)
+                    VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(circuit_uuid) DO UPDATE SET name=excluded.name,revision=excluded.revision,
+                    schema_version=excluded.schema_version,circuit_json=excluded.circuit_json,active=excluded.active,active_slot=excluded.active_slot,updated_at=excluded.updated_at""")) {
                     upsert.setString(1, saved.circuitId().toString()); upsert.setString(2, saved.ownerId().toString()); upsert.setString(3, saved.name());
                     upsert.setLong(4, saved.revision()); upsert.setInt(5, saved.schemaVersion()); upsert.setString(6, gson.toJson(saved));
-                    upsert.setLong(7, saved.createdAt().toEpochMilli()); upsert.setLong(8, saved.updatedAt().toEpochMilli()); upsert.executeUpdate();
+                    upsert.setInt(7,activeSlot>=0?1:0);upsert.setLong(8,saved.createdAt().toEpochMilli());upsert.setLong(9,saved.updatedAt().toEpochMilli());
+                    if(activeSlot>=0)upsert.setInt(10,activeSlot);else upsert.setNull(10,Types.INTEGER);upsert.executeUpdate();
                 }
+                if(activeSlot>=0)selectCircuit(saved.ownerId(),saved.circuitId());
                 pruneArcCoreBindings(saved);
                 connection.commit(); return saved;
             } catch (RuntimeException | SQLException error) { connection.rollback(); throw error; }
@@ -339,8 +364,9 @@ final class SpellDatabase implements AutoCloseable {
         } catch (SQLException error) { throw new IllegalStateException(error); }
     }
 
+    synchronized Circuit saveEmbedded(Circuit circuit,long expectedRevision,Set<UUID> newlyEmbedded,Collection<CircuitNode> returnedNodes){return saveEmbedded(circuit,expectedRevision,newlyEmbedded,returnedNodes,true);}
     synchronized Circuit saveEmbedded(Circuit circuit, long expectedRevision, Set<UUID> newlyEmbedded,
-                                      Collection<CircuitNode> returnedNodes) {
+                                      Collection<CircuitNode> returnedNodes,boolean validForActivation) {
         try {
             connection.setAutoCommit(false);
             try {
@@ -402,17 +428,18 @@ final class SpellDatabase implements AutoCloseable {
                 long revision = actual == null ? 1 : actual + 1;
                 Circuit saved = new Circuit(circuit.circuitId(), circuit.ownerId(), circuit.name(), revision,
                         circuit.schemaVersion(), circuit.nodes(), circuit.edges(), circuit.createdAt(), Instant.ofEpochMilli(now));
-                try (PreparedStatement clear = connection.prepareStatement("UPDATE circuits SET active=0 WHERE owner_uuid=?")) {
-                    clear.setString(1, circuit.ownerId().toString()); clear.executeUpdate();
-                }
+                int activeSlot=activationSlot(circuit.ownerId(),circuit.circuitId(),actual==null&&validForActivation);
+
                 try (PreparedStatement upsert = connection.prepareStatement("""
-                    INSERT INTO circuits(circuit_uuid,owner_uuid,name,revision,schema_version,circuit_json,active,created_at,updated_at)
-                    VALUES(?,?,?,?,?,?,1,?,?) ON CONFLICT(circuit_uuid) DO UPDATE SET name=excluded.name,revision=excluded.revision,
-                    schema_version=excluded.schema_version,circuit_json=excluded.circuit_json,active=1,updated_at=excluded.updated_at""")) {
+                    INSERT INTO circuits(circuit_uuid,owner_uuid,name,revision,schema_version,circuit_json,active,created_at,updated_at,active_slot)
+                    VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(circuit_uuid) DO UPDATE SET name=excluded.name,revision=excluded.revision,
+                    schema_version=excluded.schema_version,circuit_json=excluded.circuit_json,active=excluded.active,active_slot=excluded.active_slot,updated_at=excluded.updated_at""")) {
                     upsert.setString(1, saved.circuitId().toString()); upsert.setString(2, saved.ownerId().toString()); upsert.setString(3, saved.name());
                     upsert.setLong(4, saved.revision()); upsert.setInt(5, saved.schemaVersion()); upsert.setString(6, gson.toJson(saved));
-                    upsert.setLong(7, saved.createdAt().toEpochMilli()); upsert.setLong(8, saved.updatedAt().toEpochMilli()); upsert.executeUpdate();
+                    upsert.setInt(7,activeSlot>=0?1:0);upsert.setLong(8,saved.createdAt().toEpochMilli());upsert.setLong(9,saved.updatedAt().toEpochMilli());
+                    if(activeSlot>=0)upsert.setInt(10,activeSlot);else upsert.setNull(10,Types.INTEGER);upsert.executeUpdate();
                 }
+                if(activeSlot>=0&&validForActivation)selectCircuit(saved.ownerId(),saved.circuitId());
                 pruneArcCoreBindings(saved);
                 connection.commit();
                 return saved;

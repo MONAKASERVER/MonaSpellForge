@@ -17,6 +17,8 @@ public final class CustomFragmentExpander {
     TRIGGER_IDS = Set.copyOf(ids);
   }
 
+  public static boolean isTrigger(String id){return TRIGGER_IDS.contains(id);}
+
   public static Circuit expand(Circuit outer, Function<CircuitNode, Circuit> resolve) {
     return expand(outer, resolve, 0, new HashSet<>());
   }

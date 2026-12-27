@@ -73,7 +73,7 @@ public final class SmokePlugin extends JavaPlugin implements Listener {
   @EventHandler
   public void join(PlayerJoinEvent event) {
     Player p = event.getPlayer();
-    getServer().getScheduler().runTaskLater(this, () -> {if(Boolean.getBoolean("monaspellforge.compressedStatsSmoke"))CompressedStatsSmoke.run(this,p);else run(p);}, 30);
+    getServer().getScheduler().runTaskLater(this, () -> {if(Boolean.getBoolean("monaspellforge.activeSpellsSmoke"))ActiveSpellsSmoke.run(this,p);else if(Boolean.getBoolean("monaspellforge.compressedStatsSmoke"))CompressedStatsSmoke.run(this,p);else run(p);}, 30);
   }
 
   private CircuitNode node(int slot, String id, int level) {
