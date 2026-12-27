@@ -1,5 +1,7 @@
 # MonaSpellForge
 
+Fabric alpha.39は「プレイ」へ戻る際、変更した回路を自動保存し、サーバーの保存完了を確認してからプレイへ移ります。Gキー、3画面側のプレイ操作も同じ処理を使います。保存失敗時は編集を保持します。[操作・保存確認・検証](docs/play-autosave-alpha39-ja.md)。alpha.38の自動更新対象で、サーバー再起動は不要です。
+
 Fabric alpha.38から自動更新に対応します。初回のalpha.38は手動導入し、以後は公式Releasesの互換版をバックグラウンド取得、Minecraft終了後にバックアップと差し替えを行います。次回起動で新しい版になります。`/msfupdate` で状態確認、`/msfupdate off` で無効化できます。[操作・仕組み・検証](docs/client-auto-update-alpha38-ja.md)。Mainの更新・再起動は不要です。
 
 alpha.37は工房の `INVALID_SESSION`、OP検証と有効化の判定差、古い検証結果の表示を修正します。接続を更新するときも未保存の編集を保持し、発動できない場合は保存版のRevisionと具体的な原因を表示します。[原因・更新・検証](docs/editor-session-alpha37-ja.md)。Fabric更新の接続復旧機能はPaper alpha.36でも使用できます。サーバー側の修正にはMainの更新が必要です。
@@ -47,8 +49,8 @@ $env:JAVA_HOME='C:\path\to\jdk-25'
 
 成果物:
 
-- `paper/build/libs/MonaSpellForge-Paper-2.0.0-alpha.38.jar`
-- `fabric/build/libs/MonaSpellForge-Fabric-26.1.2-2.0.0-alpha.38.jar`
+- `paper/build/libs/MonaSpellForge-Paper-2.0.0-alpha.39.jar`
+- `fabric/build/libs/MonaSpellForge-Fabric-26.1.2-2.0.0-alpha.39.jar`
 
 Paper JARをサーバーの`plugins`へ、Fabric JARを各Javaクライアントの`mods`へ配置します。ModがないJava版・統合版は54スロットのサーバーGUIを利用できます。
 

@@ -90,12 +90,14 @@ public final class SpellForgeScreen extends Screen {
     private final Screen parent;
     private final String token;
     private final EditorValidationRequests validationRequests=new EditorValidationRequests();
+    private final SaveBeforePlay saveBeforePlay=new SaveBeforePlay();
     private final Deque<Circuit> undo = new ArrayDeque<>();
     private final Deque<Circuit> redo = new ArrayDeque<>();
 
     private WorkbenchWindows windows;
     private final Map<Panel, List<AbstractWidget>> windowWidgets = new java.util.EnumMap<>(Panel.class);
     private final List<AbstractWidget> dockWidgets = new ArrayList<>();
+    private Button playDockButton;
     private boolean playing;
     private boolean initialViewFitted;
     private Circuit circuit;
@@ -166,7 +168,7 @@ public final class SpellForgeScreen extends Screen {
             dockButton(label, dx, dockWidth, () -> { windows.toggle(panel); persistLayout(); rebuildWidgets(); }); dx += dockWidth + 4;
         }
         dockButton("命名", dx, dockWidth, () -> minecraft.setScreen(new SpellNameScreen(this, circuit, token))); dx += dockWidth + 4;
-        dockButton("プレイ", dx, dockWidth, this::enterPlay); dx += dockWidth + 4;
+        playDockButton=dockButton("プレイ", dx, dockWidth, this::enterPlay); dx += dockWidth + 4;
         dockButton("3画面", dx, dockWidth, () -> { MonaSpellForgeClient.keepWorkbench(this); DesktopWorkspaceBridge.open(this); enterPlay(); }); dx += dockWidth + 4;
         dockButton("装備へ", dx, dockWidth, () -> { MonaSpellForgeClient.keepWorkbench(this); MonaSpellForgeClient.openMagicEquipment(); }); dx += dockWidth + 4;
         dockButton("整列", dx, dockWidth, () -> { windows.reset(); persistLayout(); rebuildWidgets(); });
@@ -220,21 +222,33 @@ public final class SpellForgeScreen extends Screen {
         var button = Button.builder(Component.literal(ForgeTheme.fit(font, label, w - 6)), b -> action.run()).bounds(x, y, w, windows.vr() ? 26 : 20).build();
         button.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(label))); windowWidget(panel, button);
     }
-    private void dockButton(String label, int x, int w, Runnable action) {
+    private Button dockButton(String label, int x, int w, Runnable action) {
         var button = Button.builder(Component.literal(ForgeTheme.fit(font, label, w - 6)), b -> action.run()).bounds(x, 3, w, 24).build();
         button.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(label)));
-        dockWidgets.add(button); addRenderableWidget(button);
+        dockWidgets.add(button); addRenderableWidget(button);return button;
     }
     private void persistLayout() { if (windows != null) WorkbenchPreferences.save(windows); }
     void enterPlay() {
         if (dragStartCircuit != null && !dragStartCircuit.equals(circuit)) { undo.push(dragStartCircuit); redo.clear(); refreshValidation(); }
         draggingNode = null; dragStartCircuit = null; draggingPort = null; draggingFragment = null; panning = false; contextMenu = null;
-        windows.release(); clearFocus(); persistLayout(); playing = true; MonaSpellForgeClient.keepWorkbench(this); minecraft.setScreen(null);
+        windows.release(); clearFocus();
+        switch(saveBeforePlay.request(hasUnsavedEdits(),desktopWritePending)) {
+            case ENTER_PLAY -> enterSavedPlay();
+            case SAVE -> {if(minecraft.screen!=this){playing=false;minecraft.setScreen(this);}send(SpellForgeProtocol.Type.SAVE_REQ);}
+            case WAIT -> {if(minecraft.screen!=this){playing=false;minecraft.setScreen(this);}status=Component.literal("保存完了後にプレイへ戻ります…");statusColor=STATUS_WARNING;}
+        }
     }
+    private void enterSavedPlay(){persistLayout();playing=true;MonaSpellForgeClient.keepWorkbench(this);minecraft.setScreen(null);}
     void resumeEditing() { playing = false; minecraft.setScreen(this); }
     boolean playing() { return playing; }
     @Override public void removed() { persistLayout(); }
-    @Override public void tick() { if (windows != null && windows.vr() != VivecraftCompat.active()) rebuildWidgets(); }
+    @Override public void tick() {
+        if(saveBeforePlay.timeout(System.currentTimeMillis())) {
+            desktopWritePending=false;pendingVsCodeCore=null;pendingCoreConfiguration=null;pendingModEditorCore=null;
+            setError("保存完了を確認できませんでした。編集は保持しています。サーバーへの保存状況を確認してください");
+        }
+        if (windows != null && windows.vr() != VivecraftCompat.active()) rebuildWidgets();
+    }
     void renderPinnedHud(GuiGraphicsExtractor graphics, float delta) {
         if (!playing || windows == null) return;
         if (windows.vr() != VivecraftCompat.active()) rebuildWidgets();
@@ -284,14 +298,17 @@ public final class SpellForgeScreen extends Screen {
     void desktopError(String message) { setError(message); }
     UUID circuitId() { return circuit.circuitId(); }
     void accept(SpellForgeProtocol.Frame frame) {
-        if (frame.type() == SpellForgeProtocol.Type.SAVE_RESULT || frame.type() == SpellForgeProtocol.Type.CONFLICT || frame.type() == SpellForgeProtocol.Type.ERROR) desktopWritePending = false;
+        boolean writeReply=frame.type()==SpellForgeProtocol.Type.SAVE_RESULT||frame.type()==SpellForgeProtocol.Type.CONFLICT||frame.type()==SpellForgeProtocol.Type.ERROR;
+        if(writeReply&&(saveBeforePlay.ignored(frame.requestId())||saveBeforePlay.pending()&&!saveBeforePlay.matches(frame.requestId())))return;
+        if(writeReply)desktopWritePending=false;
         switch (frame.type()) {
             case EDITOR_DATA -> acceptPalette(frame.payload());
             case VALIDATE_RESULT -> {if(validationRequests.accepts(frame.requestId(),MonaSpellForgeClient.json(circuit)))acceptValidation(frame.payload());else {status=Component.literal("編集内容が変わったため、もう一度検証してください");statusColor=STATUS_WARNING;}}
             case SAVE_RESULT -> {
                 try {
                     JsonObject response = JsonParser.parseString(frame.payload()).getAsJsonObject();
-                    if (response.has("saved") && !response.get("saved").getAsBoolean()) {
+                    if (!response.has("saved") || !response.get("saved").getAsBoolean()) {
+                        saveBeforePlay.failed(frame.requestId());
                         pendingVsCodeCore = null;
                         pendingCoreConfiguration = null;
                         pendingModEditorCore = null;
@@ -299,17 +316,27 @@ public final class SpellForgeScreen extends Screen {
                                 ? response.get("message").getAsString() : "SERVER_REJECTED"));
                         return;
                     }
-                    circuit = MonaSpellForgeClient.gson().fromJson(response.get("circuit"), Circuit.class);
+                    Circuit acknowledged=MonaSpellForgeClient.gson().fromJson(response.get("circuit"), Circuit.class);
+                    if(acknowledged==null||!acknowledged.circuitId().equals(circuit.circuitId())||!acknowledged.ownerId().equals(circuit.ownerId())||acknowledged.revision()!=frame.baseRevision()||acknowledged.revision()<circuit.revision())throw new IllegalArgumentException("Unexpected save acknowledgement");
+                    circuit=acknowledged;
                 } catch (RuntimeException ignored) {
-                    circuit = new Circuit(circuit.circuitId(), circuit.ownerId(), circuit.name(), frame.baseRevision(),
-                            circuit.schemaVersion(), circuit.nodes(), circuit.edges(), circuit.createdAt(), circuit.updatedAt());
+                    saveBeforePlay.failed(frame.requestId());
+                    pendingVsCodeCore=null;pendingCoreConfiguration=null;pendingModEditorCore=null;
+                    setError("保存結果を確認できませんでした。編集を保持しています。一覧の保存状況を確認してください");
+                    return;
                 }
                 syncNameBox();
                 savedSnapshot = MonaSpellForgeClient.json(circuit);
+                refreshValidation();
+                boolean enterAfterSave=saveBeforePlay.saved(frame.requestId());
                 boolean draft = validation != null && !validation.valid();
                 status = Component.literal((draft ? "下書きを保存しました" : "保存しました")
                         + "（Revision " + frame.baseRevision() + "）");
                 statusColor = draft ? STATUS_WARNING : CONNECTED;
+                if(enterAfterSave) {
+                    if(minecraft.player!=null)minecraft.gui.getChat().addClientSystemMessage(Component.literal(draft?"魔術回路を下書き保存しました。発動できるかはサーバー検証で確認してください":"魔術回路を自動保存しました（rev."+circuit.revision()+"）"));
+                    enterSavedPlay();return;
+                }
                 if (pendingCoreConfiguration != null) {
                     UUID targetNode = pendingCoreConfiguration;
                     pendingCoreConfiguration = null;
@@ -334,9 +361,9 @@ public final class SpellForgeScreen extends Screen {
                     }
                 }
             }
-            case CONFLICT -> setError("別の画面で更新されています。/msf open で開き直してください");
+            case CONFLICT -> {saveBeforePlay.failed(frame.requestId());pendingVsCodeCore=null;pendingCoreConfiguration=null;pendingModEditorCore=null;setError("別の画面で更新されています。編集を保持しています。保存済み内容を確認してください");}
             case ARC_FILE_IMPORT_RESULT -> acceptArcFileImport(frame);
-            case ERROR -> setError("通信エラー: " + readableError(frame.payload()));
+            case ERROR -> {saveBeforePlay.failed(frame.requestId());pendingVsCodeCore=null;pendingCoreConfiguration=null;pendingModEditorCore=null;setError("通信エラー: " + readableError(frame.payload()));}
             default -> { }
         }
     }
@@ -419,15 +446,16 @@ public final class SpellForgeScreen extends Screen {
 
     private void send(SpellForgeProtocol.Type type) {
         if (desktopWritePending) return;
-        if (!MonaSpellForgeClient.connected()) { setError("サーバーと接続されていません"); return; }
+        if (!MonaSpellForgeClient.connected()) { saveBeforePlay.cancelPlay();setError("サーバーと接続されていません。編集を保持しています"); return; }
         if (type == SpellForgeProtocol.Type.SAVE_REQ) desktopWritePending = true;
         UUID request = UUID.randomUUID();
+        if(type==SpellForgeProtocol.Type.SAVE_REQ)saveBeforePlay.sent(request,System.currentTimeMillis());
         if(type==SpellForgeProtocol.Type.VALIDATE_REQ)validationRequests.begin(request,MonaSpellForgeClient.json(circuit));
         status = Component.literal(type == SpellForgeProtocol.Type.SAVE_REQ ? "保存要求を送信しました" : "サーバーで検証しています…");
         statusColor = STATUS_WARNING;
         try { MonaSpellForgeClient.send(new SpellForgeProtocol.Frame(type, request, token, circuit.circuitId(),
                 circuit.revision(), MonaSpellForgeClient.json(circuit))); }
-        catch(RuntimeException error) { desktopWritePending=false; setError("送信できませんでした: " + readableFileError(error)); }
+        catch(RuntimeException error) { desktopWritePending=false;saveBeforePlay.failed(request);saveBeforePlay.cancelPlay(); setError("送信できませんでした: " + readableFileError(error)); }
     }
 
     private void exportArc() {
@@ -982,7 +1010,10 @@ public final class SpellForgeScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        if (desktopWritePending) return true;
+        if (desktopWritePending) {
+            if(event.button()==0&&playDockButton!=null&&event.x()>=playDockButton.getX()&&event.x()<playDockButton.getX()+playDockButton.getWidth()&&event.y()>=playDockButton.getY()&&event.y()<playDockButton.getY()+playDockButton.getHeight())enterPlay();
+            return true;
+        }
         int mouseX = (int) event.x();
         int mouseY = (int) event.y();
         int button = event.button();
@@ -1367,8 +1398,10 @@ public final class SpellForgeScreen extends Screen {
         request.addProperty("nodeId", nodeId.toString());
         request.add("circuit", MonaSpellForgeClient.gson().toJsonTree(circuit));
         desktopWritePending = true;
-        MonaSpellForgeClient.send(new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.STOW_NODE_REQ,
-                UUID.randomUUID(), token, circuit.circuitId(), circuit.revision(), request.toString()));
+        UUID writeId=UUID.randomUUID();saveBeforePlay.sent(writeId,System.currentTimeMillis());
+        try {MonaSpellForgeClient.send(new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.STOW_NODE_REQ,
+                writeId, token, circuit.circuitId(), circuit.revision(), request.toString()));}
+        catch(RuntimeException error){desktopWritePending=false;saveBeforePlay.failed(writeId);setError("送信できませんでした。編集を保持しています");return;}
         status = Component.literal("ノードを所持一覧へ戻しています…");
         statusColor = STATUS_WARNING;
     }
