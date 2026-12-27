@@ -55,6 +55,7 @@ final class SwordSpellService implements Listener {
   }
 
   void openHeld(Player player) {
+    if(net.monacraft.spellforge.model.MagicEquipmentRetirement.RETIRED){player.sendMessage(net.monacraft.spellforge.model.MagicEquipmentRetirement.MESSAGE);return;}
     ItemStack held = player.getInventory().getItemInMainHand();
     if (!isSword(held)) {
       player.sendMessage(Component.text("魔術を埋め込む剣をメインハンドに持ってください", NamedTextColor.RED));

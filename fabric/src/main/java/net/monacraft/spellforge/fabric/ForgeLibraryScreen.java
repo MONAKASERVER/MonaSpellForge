@@ -17,7 +17,7 @@ final class ForgeLibraryScreen extends Screen {
     private final Screen parent;
     private final String token;
     private CircuitLibrary library;
-    private String query = "", status = "魔術を選んで編集、または装備に登録できます";
+    private String query = "", status = "魔術を有効化して、Rで選択・右クリックで発動できます";
     private boolean activeOnly;
     private int page;
     private UUID selected, deleteArmed;
@@ -66,7 +66,7 @@ final class ForgeLibraryScreen extends Screen {
         button("<", layout().pagination(0), () -> { page--; rebuildWidgets(); }).active = page > 0;
         button(">", layout().pagination(1), () -> { page++; rebuildWidgets(); }).active = page + 1 < pages;
         button("新しい魔術", layout().footer(0), () -> MonaSpellForgeClient.requestCreate(this, token));
-        button("装備管理", layout().footer(1), () -> minecraft.setScreen(new ForgeEquipmentScreen(this, token)));
+        button("R操作案内",layout().footer(1),()->{status="最大32件を有効化 / Rで選択 / R＋1〜4でページ切替 / 右クリックで発動";rebuildWidgets();});
         button("更新", layout().footer(2), () -> send(SpellForgeProtocol.Type.CIRCUIT_LIBRARY_REQ, null));
         button("閉じる", layout().footer(3), this::onClose);
         button("欠片工房",layout().footer(4),()->openWorkshop(0));
@@ -103,7 +103,7 @@ final class ForgeLibraryScreen extends Screen {
     @Override public void extractRenderState(GuiGraphicsExtractor g, int mx, int my, float delta) {
         int x = left(), y = top(), w = pw(), h = ph();
         g.fill(0, 0, width, height, ForgeTheme.BACKDROP); ForgeTheme.panel(g, x, y, w, h);
-        ForgeTheme.title(g, font, "魔術工房 / 術式ライブラリ", "作る → 装備へ登録 → リングで選んで発動", x, y, w);
+        ForgeTheme.title(g, font, "魔術工房 / 術式ライブラリ", "作る → 有効化 → Rで選択 → 右クリックで発動", x, y, w);
         if (wide()) {
             int dx = x + w - 210;
             g.fill(dx - 8, y + 50, x + w - 12, y + h - 86, ForgeTheme.INSET);

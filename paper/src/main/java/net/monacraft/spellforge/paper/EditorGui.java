@@ -82,8 +82,8 @@ final class EditorGui implements Listener {
         }
         inventory.setItem(45, item(Material.ARROW, "前のページ", NamedTextColor.YELLOW,
                 List.of((page + 1) + " / " + pages)));
-        inventory.setItem(48, item(Material.BLAZE_ROD, "魔術装備を管理", NamedTextColor.LIGHT_PURPLE,
-                List.of("手に持った装備へ術式を登録", "賢者の石の貯蔵・属性転写", "装備を持ってクリック")));
+        inventory.setItem(48, item(Material.BOOK, "旧装備の登録術式・記録", NamedTextColor.GRAY,
+                List.of("魔術装備は廃止されました", "保存済み術式は通常の一覧で有効化できます")));
         inventory.setItem(49, item(Material.NETHER_STAR, "新しい魔術を作る", NamedTextColor.GREEN,
                 List.of("空の魔術回路を新規作成します")));
         inventory.setItem(50, item(Material.COMPASS, "一覧を更新", NamedTextColor.AQUA,
@@ -129,7 +129,7 @@ final class EditorGui implements Listener {
             }
         }
         var validation = circuits.validate(session.circuit);
-        inventory.setItem(48,item(Material.DIAMOND_CHESTPLATE,"魔導装備画面",NamedTextColor.AQUA,List.of("編集中の回路はメモリーに保持します","適用前に保存してください")));
+        inventory.setItem(48,item(Material.BOOK,"旧装備の記録を確認",NamedTextColor.GRAY,List.of("編集中の回路はメモリーに保持します","新規の魔術装備は作成できません")));
         inventory.setItem(46, item(Material.BOOK, "回路情報", NamedTextColor.AQUA,
                 List.of("ノード: " + session.circuit.nodes().size() + "/25", "配線: " + session.circuit.edges().size() + "/64", "Revision: " + session.circuit.revision())));
         inventory.setItem(47, item(validation.valid() ? Material.LIME_DYE : Material.RED_DYE, "検証", validation.valid() ? NamedTextColor.GREEN : NamedTextColor.RED,

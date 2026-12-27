@@ -69,17 +69,17 @@ final class NormalRingPreview {
                         return;
                       }
                       ticks++;
-                      if (ticks == 10) shot(c, "alpha47-ring-page1.png");
+                      if (ticks == 10) shot(c, "alpha48-ring-page1.png");
                       if (ticks == 15) {
                         screen.keyPressed(new KeyEvent(50, 0, 0));
                         check((int) field("page") == 1, "key2 selects second page");
                       }
-                      if (ticks == 20) shot(c, "alpha47-ring-page2.png");
+                      if (ticks == 20) shot(c, "alpha48-ring-page2.png");
                       if (ticks == 25) {
                         screen.keyPressed(new KeyEvent(52, 0, 0));
                         check((int) field("page") == 3, "key4 selects fourth page");
                       }
-                      if (ticks == 30) shot(c, "alpha47-ring-page4.png");
+                      if (ticks == 30) shot(c, "alpha48-ring-page4.png");
                       if (ticks == 35) {
                         screen.keyPressed(new KeyEvent(257, 0, 0));
                         check(
@@ -94,6 +94,39 @@ final class NormalRingPreview {
                             "fourth-page UUID is not confused with first page");
                       }
                       if (ticks == 40) {
+                        var list =
+                            java.util.stream.IntStream.range(0, 32)
+                                .mapToObj(i ->
+                                    new net.monacraft.spellforge.model.SpellModel.CircuitSummary(
+                                        UUID.fromString(ids.get(i)),
+                                        "通常魔術" + (i + 1),
+                                        1,
+                                        3,
+                                        3,
+                                        true,
+                                        java.time.Instant.now()))
+                                .toList();
+                        c.setScreen(
+                            new ForgeLibraryScreen(
+                                null,
+                                new net.monacraft.spellforge.model.SpellModel.CircuitLibrary(
+                                    list, ""),
+                                "preview"));
+                        check(
+                            c.screen.children().stream()
+                                .filter(
+                                    net.minecraft.client.gui.components.Button.class::isInstance)
+                                .map(net.minecraft.client.gui.components.Button.class::cast)
+                                .noneMatch(b -> b.getMessage().getString().contains("装備")),
+                            "library exposes no equipment buttons");
+                      }
+                      if (ticks == 50) shot(c, "alpha48-normal-library.png");
+                      if (ticks == 55) {
+                        c.setScreen(
+                            new SpellForgeScreen(null, WorkspacePreview.fixture(), "preview"));
+                      }
+                      if (ticks == 70) shot(c, "alpha48-normal-workbench.png");
+                      if (ticks == 80) {
                         org.slf4j.LoggerFactory.getLogger("MonaSpellForge")
                             .info("NORMAL_RING_COMPLETE");
                         c.stop();

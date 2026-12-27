@@ -40,7 +40,7 @@ public final class MonaSpellForgeClient {
         if(pendingWorkshopRequest!=null)return;
         pendingWorkshopRequest=UUID.randomUUID();pendingWorkshopParent=parent;pendingWorkshopTab=tab;pendingWorkshopDeadline=System.currentTimeMillis()+15000;
         parent.workshopStatus("現在の接続先で欠片工房を利用できるか確認しています…");
-        send(new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.HELLO,pendingWorkshopRequest,token,null,0,ClientPlatform.get().loader()+"-26.1.2;fragments=210;compat-fragments=107;magic-equipment=1"));
+        send(new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.HELLO,pendingWorkshopRequest,token,null,0,ClientPlatform.get().loader()+"-26.1.2;fragments=210;compat-fragments=107;magic-equipment=0"));
     }
     static void tickWorkshopProbe(Minecraft client){
         if(pendingWorkshopRequest==null)return;
@@ -68,7 +68,7 @@ public final class MonaSpellForgeClient {
             if (hudVisible && !client.options.hideGui && client.player != null && client.screen == null && workbench != null) workbench.renderPinnedHud(graphics, delta.getGameTimeDeltaPartialTick(false));
         });
         ClientPlatform.get().registerReceiver(data -> {var client=Minecraft.getInstance();client.execute(()->receive(client,data));});
-        ClientPlatform.get().onJoin(()->send(new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.HELLO,UUID.randomUUID(),"",null,0,ClientPlatform.get().loader()+"-26.1.2;fragments=210;compat-fragments=107;magic-equipment=1")));
+        ClientPlatform.get().onJoin(()->send(new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.HELLO,UUID.randomUUID(),"",null,0,ClientPlatform.get().loader()+"-26.1.2;fragments=210;compat-fragments=107;magic-equipment=0")));
         ClientPlatform.get().onDisconnect(()->{sessionToken="";workshopAvailable=false;pendingWorkshopRequest=null;pendingWorkshopParent=null;refreshingSession=false;completionCircuits=java.util.List.of();completionRequests.clear();workbench=null;magicEquipment=null;pendingNameRequest=null;pendingNameParent=null;ArcSysDeveloperBridge.stopBridge();DesktopWorkspaceBridge.stop();});
         ClientPlatform.get().onStop(client -> DesktopWorkspaceBridge.stop());
         ClientPlatform.get().onTick(client -> {
@@ -88,13 +88,14 @@ public final class MonaSpellForgeClient {
     static void receive(net.minecraft.client.Minecraft client,byte[] data){
         try{
             var frame=SpellForgeProtocol.decode(data);
-            if(frame.type()==SpellForgeProtocol.Type.ERROR&&frame.payload().equals("INVALID_SESSION")&&!refreshingSession){refreshingSession=true;send(new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.HELLO,UUID.randomUUID(),"",null,0,ClientPlatform.get().loader()+"-26.1.2;fragments=210;compat-fragments=107;magic-equipment=1"));}
+            if(frame.type()==SpellForgeProtocol.Type.ERROR&&frame.payload().equals("INVALID_SESSION")&&!refreshingSession){refreshingSession=true;send(new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.HELLO,UUID.randomUUID(),"",null,0,ClientPlatform.get().loader()+"-26.1.2;fragments=210;compat-fragments=107;magic-equipment=0"));}
             if(frame.type()==SpellForgeProtocol.Type.HELLO_ACK){refreshingSession=false;workshopAvailable=frame.payload().contains("workshop=1");}
             if(client.screen instanceof ForgeWorkshopScreen workshop && workshop.accept(frame))return;
             if(!frame.sessionToken().isBlank()&&!frame.sessionToken().equals(sessionToken)){completionCircuits=java.util.List.of();completionRequests.clear();}
             if(acceptWorkshopProbe(client,frame))return;
             if(frame.type()==SpellForgeProtocol.Type.ERROR&&completionRequests.consume(frame.requestId()))return;
             if(ArcSysDeveloperBridge.forward(frame))return;
+            if(frame.type()==SpellForgeProtocol.Type.MAGIC_EQUIP_OPEN&&net.monacraft.spellforge.model.MagicEquipmentRetirement.RETIRED){if(client.player!=null)client.gui.setOverlayMessage(net.minecraft.network.chat.Component.literal("魔術装備は廃止されました。通常魔術は /msf open から利用できます"),false);return;}
             if(frame.type()==SpellForgeProtocol.Type.MAGIC_EQUIP_OPEN){sessionToken=frame.sessionToken();magicEquipment=new MagicEquipmentScreen(client.screen,sessionToken,frame.payload());client.setScreen(magicEquipment);return;}
             if(magicEquipment!=null&&(frame.type()==SpellForgeProtocol.Type.MAGIC_EQUIP_DATA||frame.type()==SpellForgeProtocol.Type.ERROR)&&magicEquipment.accept(frame))return;
 
@@ -159,7 +160,7 @@ public final class MonaSpellForgeClient {
     static String json(Object object){return GSON.toJson(object);}
     static <T> T fromJson(String json,Class<T> type){return GSON.fromJson(json,type);}
     static Gson gson(){return GSON;}
-    static void openMagicEquipment(){var client=Minecraft.getInstance();if(client.getConnection()!=null)client.getConnection().sendCommand("magicequip");}
+    static void openMagicEquipment(){var client=Minecraft.getInstance();if(client.player!=null)client.gui.setOverlayMessage(net.minecraft.network.chat.Component.literal("魔術装備は廃止されました。通常魔術は /msf open から利用できます"),false);}
     static void keepWorkbench(SpellForgeScreen screen) { workbench = screen; }
     static boolean isWorkbenchKey(net.minecraft.client.input.KeyEvent event) { return workbenchKey != null && workbenchKey.matches(event); }
     static void toggleWorkbench() {

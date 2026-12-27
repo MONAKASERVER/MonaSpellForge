@@ -34,6 +34,7 @@ final class EquipmentManaBonuses {
         for (ItemStack item : equipment) {
             if (item == null || item.getType().isAir() || !item.hasItemMeta()) continue;
             ItemMeta meta = item.getItemMeta();
+            if(meta.getPersistentDataContainer().has(new org.bukkit.NamespacedKey("monaspellforge","spell_equipment_kind"),org.bukkit.persistence.PersistentDataType.STRING))continue;
             List<Component> lore = meta.lore();
             if (lore == null) continue;
             for (Component line : lore) {

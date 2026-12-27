@@ -81,6 +81,7 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
     void attachMagicEquipment(MagicEquipmentService service){magicEquipment=service;}
     boolean openMagicEquipment(Player player){return openMagicEquipmentDetail(player,"");}
     boolean openMagicEquipmentDetail(Player player,String instance){
+        if(net.monacraft.spellforge.model.MagicEquipmentRetirement.RETIRED){player.sendMessage(net.monacraft.spellforge.model.MagicEquipmentRetirement.MESSAGE);return false;}
         if(magicEquipment==null||!magicClients.contains(player.getUniqueId())||!player.getListeningPluginChannels().contains(CHANNEL))return false;
         String token=sessions.open(player.getUniqueId());
         player.closeInventory();send(player,new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.MAGIC_EQUIP_OPEN,UUID.randomUUID(),token,null,0,instance));return true;
@@ -146,14 +147,7 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
                 send(player,new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.WORKSHOP_DATA,frame.requestId(),token,null,0,workshop.snapshot(player,page,message,request).toString()));return;
             }
 
-            if(frame.type()==SpellForgeProtocol.Type.MAGIC_EQUIP_REQ||frame.type()==SpellForgeProtocol.Type.MAGIC_EQUIP_ACTION){
-                if(magicEquipment==null||!magicClients.contains(player.getUniqueId())){error(player,frame,"MAGIC_EQUIPMENT_UNAVAILABLE");return;}
-                com.google.gson.JsonObject request=frame.payload().isBlank()?new com.google.gson.JsonObject():com.google.gson.JsonParser.parseString(frame.payload()).getAsJsonObject();
-                String message="";if(frame.type()==SpellForgeProtocol.Type.MAGIC_EQUIP_ACTION)message=magicEquipment.action(player,request);
-                String instance=MagicEquipmentService.text(request,"instance");int page=request.has("page")?request.get("page").getAsInt():0;
-                send(player,new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.MAGIC_EQUIP_DATA,frame.requestId(),token,null,0,magicEquipment.snapshot(player,instance,page,request.has("limit")?request.get("limit").getAsInt():18,message).toString()));return;
-            }
-
+            if(frame.type()==SpellForgeProtocol.Type.MAGIC_EQUIP_REQ||frame.type()==SpellForgeProtocol.Type.MAGIC_EQUIP_ACTION||frame.type()==SpellForgeProtocol.Type.EQUIPMENT_MANAGE_REQ||frame.type()==SpellForgeProtocol.Type.EQUIPMENT_MANAGE_ACTION){error(player,frame,net.monacraft.spellforge.model.MagicEquipmentRetirement.MESSAGE);return;}
             if (frame.type() == SpellForgeProtocol.Type.ARC_REQUEST) {
                 handleArcRequest(player, frame, token);
                 return;
@@ -168,34 +162,19 @@ final class ProtocolBridge implements PluginMessageListener, Listener {
                 return;
             }
             if (frame.type() == SpellForgeProtocol.Type.EQUIPMENT_RING_REQ) {
-                SpellEquipmentService.EquipmentRingData data = equipment.radialData(player);
-                if(data==null){
-                    var active=database.activeCircuits(player.getUniqueId());
-                    var chosen=database.activeCircuit(player.getUniqueId()).map(Circuit::circuitId).orElse(null);
-                    int selected=0;for(int i=0;i<active.size();i++)if(active.get(i).circuitId().equals(chosen))selected=i;
-                    data=new SpellEquipmentService.EquipmentRingData("","有効な魔術 "+active.size()+"/32",active.stream().map(c->new SpellEquipmentService.RingEntry(c.circuitId().toString(),c.name())).toList(),selected);
-                }
-                if (data != null) send(player, new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.EQUIPMENT_RING_DATA,
-                        frame.requestId(), token, null, 0, gson.toJson(data)));
-                return;
-            }
-            if (frame.type() == SpellForgeProtocol.Type.EQUIPMENT_MANAGE_REQ || frame.type() == SpellForgeProtocol.Type.EQUIPMENT_MANAGE_ACTION) {
-                String message = "";
-                if (frame.type() == SpellForgeProtocol.Type.EQUIPMENT_MANAGE_ACTION) {
-                    var request = com.google.gson.JsonParser.parseString(frame.payload()).getAsJsonObject();
-                    message = equipment.manageEquipment(player, request.get("instanceId").getAsString(), request.get("action").getAsString(),
-                            request.has("circuitId") ? request.get("circuitId").getAsString() : "");
-                }
-                send(player, new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.EQUIPMENT_MANAGE_DATA,
-                        frame.requestId(), token, null, 0, gson.toJson(equipment.equipmentView(player, message))));
+                var active=database.activeCircuits(player.getUniqueId());
+                var chosen=database.activeCircuit(player.getUniqueId()).map(Circuit::circuitId).orElse(null);
+                int selected=0;for(int i=0;i<active.size();i++)if(active.get(i).circuitId().equals(chosen))selected=i;
+                var data=new SpellEquipmentService.EquipmentRingData("","有効な魔術 "+active.size()+"/32",active.stream().map(c->new SpellEquipmentService.RingEntry(c.circuitId().toString(),c.name())).toList(),selected);
+                send(player,new SpellForgeProtocol.Frame(SpellForgeProtocol.Type.EQUIPMENT_RING_DATA,frame.requestId(),token,null,0,gson.toJson(data)));
                 return;
             }
             if (frame.type() == SpellForgeProtocol.Type.EQUIPMENT_RING_SELECT) {
                 com.google.gson.JsonObject request = com.google.gson.JsonParser.parseString(frame.payload()).getAsJsonObject();
                 String instance=request.get("instanceId").getAsString();
-                boolean selected = instance.isEmpty()?database.selectCircuit(player.getUniqueId(),UUID.fromString(request.get("circuitId").getAsString())):equipment.selectRadial(player,instance,request.get("circuitId").getAsString());
+                boolean selected = instance.isEmpty()&&database.selectCircuit(player.getUniqueId(),UUID.fromString(request.get("circuitId").getAsString()));
                 if(selected&&instance.isEmpty())player.sendActionBar(net.kyori.adventure.text.Component.text("選択魔術: "+database.activeCircuit(player.getUniqueId()).orElseThrow().name()));
-                if (!selected) player.sendMessage("§c[MonaSpellForge] 魔術を選択できませんでした。装備か術式が変わった可能性があります。");
+                if (!selected) player.sendMessage("§c[MonaSpellForge] 魔術を選択できませんでした。術式が無効化・削除された可能性があります。");
                 return;
             }
             if (frame.type() == SpellForgeProtocol.Type.CIRCUIT_CREATE_REQ) {

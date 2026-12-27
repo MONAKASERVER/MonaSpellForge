@@ -72,6 +72,7 @@ final class MagicEquipmentService implements Listener, AutoCloseable {
   }
 
   void register() {
+    if(net.monacraft.spellforge.model.MagicEquipmentRetirement.RETIRED)return;
     plugin.getServer().getPluginManager().registerEvents(this, plugin);
     plugin.getServer().getPluginManager().registerEvents(menu, plugin);
   }
@@ -149,17 +150,20 @@ final class MagicEquipmentService implements Listener, AutoCloseable {
   }
 
   void open(Player player) {
+    if(net.monacraft.spellforge.model.MagicEquipmentRetirement.RETIRED){recovery(player,false);return;}
     if(bedrock!=null&&bedrock.open(player))return;
     if (!mod.test(player)) menu.overview(player, "");
   }
 
   void openDetail(Player player, String instance) {
+    if(net.monacraft.spellforge.model.MagicEquipmentRetirement.RETIRED){recovery(player,false);return;}
     selectInstance(player, instance);
     if(bedrock!=null&&bedrock.detail(player,instance))return;
     if(!modDetail.test(player,instance))menu.detail(player, instance, "");
   }
 
   void openPaper(Player player) {
+    if(net.monacraft.spellforge.model.MagicEquipmentRetirement.RETIRED){recovery(player,false);return;}
     menu.overview(player, "");
   }
 
@@ -183,6 +187,7 @@ final class MagicEquipmentService implements Listener, AutoCloseable {
   }
 
   String action(Player player, JsonObject request) {
+    if(net.monacraft.spellforge.model.MagicEquipmentRetirement.RETIRED)net.monacraft.spellforge.model.MagicEquipmentRetirement.reject();
     if (!player.hasPermission("monaspellforge.use")) throw new IllegalArgumentException("権限がありません");
     String action = text(request, "action"),
         instance = text(request, "instance"),
@@ -488,7 +493,30 @@ final class MagicEquipmentService implements Listener, AutoCloseable {
     return r;
   }
 
+  void recovery(Player player,boolean reclaimMana){
+    player.sendMessage(Component.text(net.monacraft.spellforge.model.MagicEquipmentRetirement.MESSAGE,NamedTextColor.AQUA));
+    var legacy=equipment.ownedEquipment(player);int reclaimed=0;
+    for(var gear:legacy){
+      if(reclaimMana){
+        reclaimed+=equipment.recoverLegacyMana(player,gear.instance());
+        double energy=database.equipmentEnergy(player.getUniqueId(),gear.instance());
+        double amount=Math.min(energy,Math.max(0,mana.capacity(player)-mana.current(player)));
+        if(amount>0&&database.adjustEquipmentEnergy(player.getUniqueId(),gear.instance(),-amount,energy)){mana.restore(player,amount);reclaimed+=(int)amount;}
+      }
+      var current=equipment.ownedEquipment(player,gear.instance());
+      player.sendMessage(Component.text("旧装備: "+gear.name()+" / 登録術式 "+gear.slots().size()+" / 記録MP "+(current==null?gear.storedMana():current.storedMana()),NamedTextColor.GRAY));
+      for(String entry:gear.slots())try{
+        UUID id=UUID.fromString(entry.split("@",2)[0]);var circuit=circuits.getCircuit(id).filter(c->c.ownerId().equals(player.getUniqueId()));
+        player.sendMessage(Component.text(circuit.map(c->"  術式: "+c.name()+" → 通常の魔術一覧で有効化できます").orElse("  参照記録: "+id+"（回路なし・記録は保持）"),NamedTextColor.GRAY));
+      }catch(RuntimeException ignored){}
+    }
+    if(legacy.isEmpty())player.sendMessage(Component.text("所持中の旧魔術装備はありません。保存済み回路と魔石はそのまま使えます",NamedTextColor.GRAY));
+    if(reclaimMana)player.sendMessage(Component.text("回収MP: "+reclaimed+"。残量は旧装備・DBに保持します",NamedTextColor.AQUA));
+    else player.sendMessage(Component.text("蓄積MPを取り出す: /msf equipmentrecover mana",NamedTextColor.GRAY));
+  }
+
   void command(Player player, String[] args) {
+    if(net.monacraft.spellforge.model.MagicEquipmentRetirement.RETIRED){recovery(player,args.length==1&&args[0].equalsIgnoreCase("mana"));return;}
     try {
       if (args.length == 0) {
         open(player);

@@ -32,6 +32,7 @@ public final class MonaSpellForgePlugin extends JavaPlugin {
 
     private CustomFragmentService customFragments;
     private WorkshopService workshop;
+    void recoverLegacyEquipment(org.bukkit.entity.Player player,boolean mana){magicEquipment.recovery(player,mana);}
     void marketCommand(org.bukkit.command.CommandSender sender,String[] args){if(workshop==null){sender.sendMessage("欠片ショップは現在利用できません");return;}workshop.admin(sender,args);}
     @Override public void onEnable() {
         try {
@@ -69,7 +70,7 @@ public final class MonaSpellForgePlugin extends JavaPlugin {
             SwordSpellService swords = new SwordSpellService(this,circuits,spells,integrity);
             equipment = new SpellEquipmentService(this,circuits,spells,integrity,fragments,mana);
             equipment.database(database);equipment.swords(swords);
-            if (hud != null) { hud.setSupplement(equipment::observation); hud.setSelection(equipment::selectedSpell); }
+            if(hud!=null)hud.setSelection(player->database.activeCircuit(player.getUniqueId()).map(c->net.kyori.adventure.text.Component.text("選択魔術: "+c.name(),net.kyori.adventure.text.format.NamedTextColor.AQUA)).orElse(null));
             ProtocolBridge bridge = new ProtocolBridge(this,circuits,fragments,embedding,database,spells,arcSys,equipment);
             magicEquipment = new MagicEquipmentService(this,database,equipment,mana);
             magicEquipment.sockets(new EquipmentSocketService(database,stones,mana));
@@ -79,24 +80,22 @@ public final class MonaSpellForgePlugin extends JavaPlugin {
                 if(bridge.openOwnedEditor(player,id))return true;
                 circuits.getCircuit(id).filter(c->c.ownerId().equals(player.getUniqueId())).ifPresent(c->editor.openEditor(player,c));return true;
             });
-            editor.magicOpener(magicEquipment::open);
-            magicEquipment.register();
-            equipmentRuntime=new EquipmentRuntime(this,magicEquipment,equipment,spells,mana,circuits);
-            equipment.runtime(equipmentRuntime);stones.equipmentRuntime(equipmentRuntime);
-            magicEquipment.features(customFragments,circuits,equipmentRuntime);
+            editor.magicOpener(player->magicEquipment.recovery(player,false));
+            // Legacy services stay readable, but no equipment listeners, tickers or hooks are registered.
+            magicEquipment.features(customFragments,circuits,null);
             if(Bukkit.getPluginManager().isPluginEnabled("floodgate")&&getConfig().getBoolean("bedrock-ui.enabled",true)){
                 try{
                     bedrockUi=new BedrockMagicUi(this,magicEquipment,equipment,editor);
                     bedrockUi.fragmentStorage(fragmentStorage);bedrockUi.spells(spells);
                     fragmentStorage.bedrock(p->bedrockUi!=null&&bedrockUi.isBedrock(p));
                     bedrockUi.editor(new BedrockCircuitUi(bedrockUi,circuits,fragments,database,embedding));
-                    magicEquipment.bedrock(bedrockUi);editor.bedrock(bedrockUi);equipmentRuntime.bedrock(bedrockUi);
+                    magicEquipment.bedrock(bedrockUi);editor.bedrock(bedrockUi);if(equipmentRuntime!=null)equipmentRuntime.bedrock(bedrockUi);
                     Bukkit.getPluginManager().registerEvents(bedrockUi,this);
                     getLogger().info("Bedrock native touch/controller forms enabled via Floodgate");
                 }catch(ReflectiveOperationException|RuntimeException|LinkageError error){getLogger().warning("Bedrock forms unavailable; chest GUI remains available: "+error);}
             }
-            getCommand("magicequip").setExecutor((sender,command,label,args)->{if(sender instanceof org.bukkit.entity.Player player)magicEquipment.command(player,args);else sender.sendMessage("Player only");return true;});
-            getCommand("magicequip").setTabCompleter((sender,command,label,args)->args.length==1?java.util.List.of("paper","reserve","set","sets","give"):args.length==2&&args[0].equalsIgnoreCase("set")?net.monacraft.spellforge.equipment.EquipmentSettings.LABELS.keySet().stream().sorted().toList():args.length==2&&args[0].equalsIgnoreCase("sets")?java.util.List.of("save","load","delete"):java.util.List.of());
+            getCommand("magicequip").setExecutor((sender,command,label,args)->{if(sender instanceof org.bukkit.entity.Player player)magicEquipment.recovery(player,args.length==1&&args[0].equalsIgnoreCase("mana"));else sender.sendMessage(net.monacraft.spellforge.model.MagicEquipmentRetirement.MESSAGE);return true;});
+            getCommand("magicequip").setTabCompleter((sender,command,label,args)->args.length==1?java.util.List.of("mana"):java.util.List.of());
 
 
             Bukkit.getServicesManager().register(FragmentService.class,fragments,this,ServicePriority.Normal);
@@ -106,8 +105,8 @@ public final class MonaSpellForgePlugin extends JavaPlugin {
             Bukkit.getPluginManager().registerEvents(editor,this);
             Bukkit.getPluginManager().registerEvents(stones,this);
             Bukkit.getPluginManager().registerEvents(fragmentStorage,this);
-            Bukkit.getPluginManager().registerEvents(swords,this);
-            Bukkit.getPluginManager().registerEvents(equipment,this);
+            // Sword spell bindings are retained as data, not active equipment.
+            // Equipment interaction and alchemy are retired.
             Bukkit.getPluginManager().registerEvents(new SpellTriggerListener(spells,stones,swords,fragments,equipment),this);
             Bukkit.getPluginManager().registerEvents(upgrades,this);
             Bukkit.getPluginManager().registerEvents(bridge,this);

@@ -105,11 +105,11 @@ final class SpellEquipmentService implements Listener {
         storedManaKey = new NamespacedKey(plugin, "philosopher_mana"); elementKey = new NamespacedKey(plugin, "philosopher_element");
         signatureKey = new NamespacedKey(plugin, "spell_equipment_integrity");
         loadBraceletAnchors();
-        effectTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickEquipment, 20L, 20L);
+        effectTask = null; // Retired equipment never schedules passive/placed effects.
     }
 
     void close() {
-        effectTask.cancel(); selectedNames.clear(); placed.clear(); staffCharging.clear(); selectedSlots.clear(); observations.clear();
+        if(effectTask!=null)effectTask.cancel(); selectedNames.clear(); placed.clear(); staffCharging.clear(); selectedSlots.clear(); observations.clear();
         passiveCooldowns.clear(); bowCasts.clear(); talismans.clear(); talismanCooldowns.clear();
     }
 
@@ -213,6 +213,15 @@ final class SpellEquipmentService implements Listener {
         passiveCooldowns.keySet().removeIf(key -> key.startsWith(owner.toString()));
     }
 
+    int recoverLegacyMana(Player player,String instance){
+        var gear=ownedEquipment(player,instance);if(gear==null)return 0;
+        Data data=read(gear.item,player);if(data==null||data.storedMana<=0)return 0;
+        int amount=(int)Math.min(data.storedMana,Math.floor(Math.max(0,mana.capacity(player)-mana.current(player))));
+        if(amount<=0)return 0;
+        write(gear.item,data.kind,data.owner,data.instance,data.slots,data.stage,data.casts,data.storedMana-amount,data.element);
+        mana.restore(player,amount);player.updateInventory();return amount;
+    }
+
     record OwnedEquipment(String instance,String kind,String name,int stage,int capacity,List<String> slots,int storedMana,ItemStack item) {}
     List<OwnedEquipment> ownedEquipment(Player player) {
         List<OwnedEquipment> items=new ArrayList<>();java.util.Map<String,Integer> copies=new java.util.HashMap<>();
@@ -224,6 +233,7 @@ final class SpellEquipmentService implements Listener {
     }
     OwnedEquipment ownedEquipment(Player player,String instance) {return ownedEquipment(player).stream().filter(item->item.instance.equals(instance)).findFirst().orElse(null);}
     String manageOwned(Player player,String instance,String action,String circuit) {
+        if(net.monacraft.spellforge.model.MagicEquipmentRetirement.RETIRED)return net.monacraft.spellforge.model.MagicEquipmentRetirement.MESSAGE;
         OwnedEquipment equipment=ownedEquipment(player,instance);if(equipment==null)return "所持・所有者・個体IDを確認できません";
         return equipment.kind.equals("SWORD")?swords.manage(player,equipment.item,action,circuit):manageItem(player,equipment.item,instance,action,circuit);
     }
@@ -232,6 +242,7 @@ final class SpellEquipmentService implements Listener {
     boolean validOwnedCircuit(Player player,String entry){try{String[] parts=entry.split("@",2);return circuits.getCircuit(UUID.fromString(parts[0])).filter(c->c.ownerId().equals(player.getUniqueId())&&c.revision()==Long.parseLong(parts[1])).isPresent();}catch(RuntimeException error){return false;}}
 
     EquipmentRingData radialData(Player player) {
+        if(net.monacraft.spellforge.model.MagicEquipmentRetirement.RETIRED)return null;
         Data data = read(player.getInventory().getItemInMainHand(), player);
         if (data == null || data.slots.size() < 2) return null;
         List<RingEntry> entries = new ArrayList<>();
@@ -256,6 +267,7 @@ final class SpellEquipmentService implements Listener {
     int selectedOwnedIndex(Player player,String instance){var item=ownedEquipment(player,instance);return item==null?0:selectedSlots.index(player.getUniqueId(),instance,item.slots());}
     boolean selectOwned(Player player,String instance,String circuitId){var item=ownedEquipment(player,instance);if(item==null)return false;for(int i=0;i<item.slots().size();i++){String entry=item.slots().get(i);if(entry.split("@",2)[0].equals(circuitId)&&validOwnedCircuit(player,entry)){selectedSlots.select(player.getUniqueId(),instance,item.slots(),i);return true;}}return false;}
     boolean selectRadial(Player player, String instance, String circuitId) {
+        if(net.monacraft.spellforge.model.MagicEquipmentRetirement.RETIRED)return false;
         Data data = read(player.getInventory().getItemInMainHand(), player);
         if (data == null || data.slots.size() < 2 || !data.instance.equals(instance)) return false;
         for (int index = 0; index < data.slots.size(); index++) {
@@ -285,6 +297,7 @@ final class SpellEquipmentService implements Listener {
     }
 
     String manageEquipment(Player player, String instance, String action, String circuitId) {
+        if(net.monacraft.spellforge.model.MagicEquipmentRetirement.RETIRED)return net.monacraft.spellforge.model.MagicEquipmentRetirement.MESSAGE;
         return manageItem(player,player.getInventory().getItemInMainHand(),instance,action,circuitId);
     }
     private String manageItem(Player player,ItemStack item,String instance,String action,String circuitId) {
@@ -348,6 +361,7 @@ final class SpellEquipmentService implements Listener {
 
     ItemStack create(Player owner, Kind kind) { return create(owner, kind, 1); }
     ItemStack create(Player owner, Kind kind, int stage) {
+        if(net.monacraft.spellforge.model.MagicEquipmentRetirement.RETIRED)net.monacraft.spellforge.model.MagicEquipmentRetirement.reject();
         if (stage < 1 || stage > 5) throw new IllegalArgumentException("stage must be 1..5");
         ItemStack item = new ItemStack(kind.material); ItemMeta meta = item.getItemMeta();
         String instance = UUID.randomUUID().toString(), slots = "";
@@ -364,6 +378,7 @@ final class SpellEquipmentService implements Listener {
     }
 
     void openHeld(Player player) {
+        if(net.monacraft.spellforge.model.MagicEquipmentRetirement.RETIRED){player.sendMessage(net.monacraft.spellforge.model.MagicEquipmentRetirement.MESSAGE);return;}
         ItemStack item = player.getInventory().getItemInMainHand(); Data data = read(item, player);
         if (data == null) { player.sendMessage(Component.text("対応する魔術装備をメインハンドに持ってください", NamedTextColor.RED)); return; }
         if (data.kind == Kind.PHILOSOPHERS_STONE) { openStoneMenu(player, data); return; }
@@ -702,6 +717,11 @@ final class SpellEquipmentService implements Listener {
         lore.add(Component.text("術式枠: " + slots.size() + " / " + capacity(kind, stage), NamedTextColor.DARK_AQUA));
         if (kind == Kind.PHILOSOPHERS_STONE) { lore.add(Component.text("成長: " + casts + " 回発動", NamedTextColor.LIGHT_PURPLE)); lore.add(Component.text("蓄積MP: " + stored + "/" + stoneCapacity(stage) + " | 属性: " + element, NamedTextColor.GOLD)); }
         for (int i = 0; i < slots.size(); i++) { String[] part = slots.get(i).split("@", 2); try { Circuit circuit = circuits.getCircuit(UUID.fromString(part[0])).orElse(null); if (circuit != null) lore.add(Component.text((i + 1) + ". " + circuit.name(), NamedTextColor.GRAY)); } catch (RuntimeException ignored) { } }
+        if(net.monacraft.spellforge.model.MagicEquipmentRetirement.RETIRED){
+            lore.clear();lore.add(Component.text("旧魔術装備（機能廃止・記録保持）",NamedTextColor.GRAY));
+            lore.add(Component.text("登録術式: "+slots.size()+" / 蓄積MP: "+stored,NamedTextColor.AQUA));
+            lore.add(Component.text("確認・MP回収: /msf equipmentrecover",NamedTextColor.GRAY));
+        }
         meta.lore(lore); item.setItemMeta(meta);
     }
 

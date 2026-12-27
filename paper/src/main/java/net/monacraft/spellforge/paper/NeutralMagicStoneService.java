@@ -89,6 +89,7 @@ final class NeutralMagicStoneService implements Listener {
         return createItems(owner, amount, StoneKind.CHARGED, issuer);
     }
     List<ItemStack> createItems(Player owner, int amount, StoneKind kind, String issuer) {
+        if(java.util.Set.of(StoneKind.AMPLIFIER,StoneKind.RESONANCE,StoneKind.MAINTENANCE).contains(kind))throw new IllegalArgumentException("装備専用魔石は魔術装備とともに廃止されました");
         if (amount < 1 || amount > 64) throw new IllegalArgumentException("Amount must be 1..64");
         List<ItemStack> result = new ArrayList<>(amount);
         for (int index = 0; index < amount; index++) {
@@ -137,7 +138,7 @@ final class NeutralMagicStoneService implements Listener {
             player.sendMessage(Component.text("この魔石は不正・複製済み・古い状態のため使用できません", NamedTextColor.RED));
             return;
         }
-        if(java.util.Set.of(StoneKind.AMPLIFIER,StoneKind.RESONANCE,StoneKind.MAINTENANCE).contains(validation.kind)){player.sendMessage(Component.text("/magicequip から対応装備の魔石枠へ装着してください",NamedTextColor.AQUA));return;}
+        if(java.util.Set.of(StoneKind.AMPLIFIER,StoneKind.RESONANCE,StoneKind.MAINTENANCE).contains(validation.kind)){player.sendMessage(Component.text("装備専用魔石は廃止されました。既存のアイテム・記録は保持されています",NamedTextColor.AQUA));return;}
         if (validation.record.circuit() == null && validation.kind != StoneKind.MANA && validation.kind != StoneKind.ANCHOR) {
             openPicker(player, validation.record.instanceId(), 0);
             return;

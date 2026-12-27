@@ -7,12 +7,12 @@ description: 上級者向け魔術回路構築・強化・実行システム
 softdepend: [Vault, MythicMobs, floodgate, WorldGuard, Skript, mcMMO]
 commands:
   magicequip:
-    description: 魔導装備・魔石・装備セットの管理
-    usage: /magicequip [paper|reserve|set|sets|give]
+    description: 旧魔術装備の記録確認・蓄積MP回収
+    usage: /magicequip [mana]
     permission: monaspellforge.use
   msf:
     description: MonaSpellForge
-    usage: /msf [open|touch|info|web|spell|stone|equipment|equipmentrandom|fragment|fragmentrandom|reload|debug|admin]
+    usage: /msf [open|touch|info|web|spell|stone|equipmentrecover|fragment|fragmentrandom|reload|debug|admin]
     permission: monaspellforge.use
 permissions:
   monaspellforge.use: {default: true}

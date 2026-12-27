@@ -87,7 +87,7 @@ final class BedrockMagicUi implements Listener, AutoCloseable {
                     Objects.toString(error.getMessage(), "操作に失敗しました"),
                     List.of(
                         new Choice("回路へ戻る", () -> editor.resume(p)),
-                        new Choice("魔導装備へ戻る", () -> root(p)),
+                        new Choice("魔術メニューへ戻る", () -> root(p)),
                         new Choice("閉じる", () -> {})));
               }
             });
@@ -204,36 +204,16 @@ final class BedrockMagicUi implements Listener, AutoCloseable {
     return true;
   }
 
-  void fragmentInfo(Player p,FragmentDefinition definition,int level){show(p,"欠片の詳細",String.join("\n\n",net.monacraft.spellforge.catalog.FragmentDetails.lines(definition,level,true)),List.of(new Choice("編集中の回路へ",()->editor.resume(p)),new Choice("魔導装備へ",()->root(p)),new Choice("閉じる",()->{})));}
+  void fragmentInfo(Player p,FragmentDefinition definition,int level){show(p,"欠片の詳細",String.join("\n\n",net.monacraft.spellforge.catalog.FragmentDetails.lines(definition,level,true)),List.of(new Choice("編集中の回路へ",()->editor.resume(p)),new Choice("魔術メニューへ",()->root(p)),new Choice("閉じる",()->{})));}
 
   void root(Player p) {
-    JsonObject data = rig.snapshot(p, "", 0, "");
-    List<Choice> choices = new ArrayList<>();
-    choices.add(new Choice("装着構成", "equipment", () -> slots(p)));
-    choices.add(new Choice("所持する魔術装備", "equipment", () -> items(p, null)));
-    choices.add(new Choice("手に持った装備の術式を選ぶ", "spell", () -> heldSpells(p)));
-    choices.add(new Choice("手持ちの欠片を登録", "spell", ()->{fragmentStorage.register(p,org.bukkit.inventory.EquipmentSlot.HAND,true);root(p);}));
-    choices.add(new Choice("装備なしで使う魔術を選択", "spell", ()->editor.activeSpells(p,0)));
-    choices.add(new Choice("選択した魔術を発動", "spell", ()->castSelected(p)));
-    choices.add(new Choice("魔術の作成・編集", "edit", () -> editor.library(p, 0)));
-    choices.add(new Choice("装備セット", "save", () -> sets(p)));
-    choices.add(
-        new Choice("予約MP: " + data.get("reserve").getAsString(), "stone", () -> reserve(p)));
-    choices.add(
-        new Choice(
-            "共鳴: " + (rig.state(p).resonance() ? "ON" : "OFF"),
-            () -> {
-              act(p, data.get("revision").getAsLong(), "resonance", "", "", "", "");
-              root(p);
-            }));
-    choices.add(new Choice("履歴・競合・解析", () -> history(p)));
-    choices.add(new Choice("タッチ・コントローラー操作案内", () -> help(p)));
-    choices.add(new Choice("従来のチェスト画面", () -> rig.openPaper(p)));
-    show(
-        p,
-        "魔導装備",
-        "MP " + data.get("mana") + " / " + data.get("maxMana") + "\nボタンをタップ、または方向キーと決定で操作します。",
-        choices);
+    show(p,"魔術メニュー","有効化した魔術を選び、ボタンから発動できます。魔術装備は廃止されました。",
+      List.of(new Choice("有効な魔術を選択","spell",()->editor.activeSpells(p,0)),
+       new Choice("選択した魔術を発動","spell",()->castSelected(p)),
+       new Choice("魔術の作成・編集","edit",()->editor.library(p,0)),
+       new Choice("手持ちの欠片を登録","spell",()->{fragmentStorage.register(p,org.bukkit.inventory.EquipmentSlot.HAND,true);root(p);}),
+       new Choice("旧装備の登録術式・記録を確認",()->rig.recovery(p,false)),
+       new Choice("旧装備の蓄積MPを回収",()->rig.recovery(p,true)),new Choice("閉じる",()->{})));
   }
 
   private String act(
@@ -330,7 +310,7 @@ final class BedrockMagicUi implements Listener, AutoCloseable {
       actions.add(new Choice("賢者の石の固有機能", "stone", () -> philosopher(p, id)));
     if (item.kind().equals("SCEPTER")) actions.add(new Choice("支援する味方を選択", () -> support(p, id)));
     actions.add(new Choice("所有権を譲渡", () -> recipients(p, id)));
-    actions.add(new Choice("魔導装備へ戻る", "back", () -> root(p)));
+    actions.add(new Choice("魔術メニューへ戻る", "back", () -> root(p)));
     String content =
         item.name()
             + "\n術式 "

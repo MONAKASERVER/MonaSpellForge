@@ -166,7 +166,7 @@ public final class SpellForgeScreen extends Screen {
             windows = new WorkbenchWindows(width, height, vr); WorkbenchPreferences.load(windows);
         } else windows.viewport(width, height);
         windowWidgets.clear(); dockWidgets.clear(); nameBox = null; searchBox = null; operatorManaBox = null;
-        int dockWidth = Math.max(24, (width - 16 - 9 * 4) / 10), dx = 8;
+        int dockWidth = Math.max(24, (width - 16 - 8 * 4) / 9), dx = 8;
         for (Panel panel : Panel.values()) {
             String label = (windows.window(panel).visible ? "● " : "") + panel.title;
             dockButton(label, dx, dockWidth, () -> { windows.toggle(panel); persistLayout(); rebuildWidgets(); }); dx += dockWidth + 4;
@@ -174,17 +174,15 @@ public final class SpellForgeScreen extends Screen {
         dockButton("命名", dx, dockWidth, () -> minecraft.setScreen(new SpellNameScreen(this, circuit, token))); dx += dockWidth + 4;
         playDockButton=dockButton("プレイ", dx, dockWidth, this::enterPlay); dx += dockWidth + 4;
         dockButton("3画面", dx, dockWidth, () -> { MonaSpellForgeClient.keepWorkbench(this); DesktopWorkspaceBridge.open(this); enterPlay(); }); dx += dockWidth + 4;
-        dockButton("装備へ", dx, dockWidth, () -> { MonaSpellForgeClient.keepWorkbench(this); MonaSpellForgeClient.openMagicEquipment(); }); dx += dockWidth + 4;
         dockButton("整列", dx, dockWidth, () -> { windows.reset(); persistLayout(); rebuildWidgets(); });
         Rect controls = panelContent(Panel.CONTROLS);
         if (expanded(Panel.CONTROLS)) {
             nameBox = new EditBox(font, controls.x + 43, controls.y + 5, Math.max(70, controls.width - 51), vr ? 24 : 20, Component.literal("魔術名"));
             nameBox.setHint(Component.literal("魔術名を入力")); nameBox.setMaxLength(64); nameBox.setValue(circuit.name());
             nameBox.setResponder(this::updateCircuitName); windowWidget(Panel.CONTROLS, nameBox);
-            String[] labels = {"元に戻す", "やり直す", "検証", "保存", ".arc出力", ".arc読込", "中央へ", "装備管理", "一覧へ"};
+            String[] labels = {"元に戻す", "やり直す", "検証", "保存", ".arc出力", ".arc読込", "中央へ", "一覧へ"};
             Runnable[] actions = {this::undo, this::redo, () -> send(SpellForgeProtocol.Type.VALIDATE_REQ), () -> send(SpellForgeProtocol.Type.SAVE_REQ),
-                    this::exportArc, this::importArc, this::fitCanvas,
-                    () -> minecraft.setScreen(new ForgeEquipmentScreen(this, token)), this::returnToLibrary};
+                    this::exportArc, this::importArc, this::fitCanvas, this::returnToLibrary};
             int columns = vr ? 3 : Math.max(3, Math.min(6, (controls.width - 12) / 70));
             int buttonWidth = (controls.width - 12 - (columns - 1) * 4) / columns;
             int step = vr ? 30 : 24;
