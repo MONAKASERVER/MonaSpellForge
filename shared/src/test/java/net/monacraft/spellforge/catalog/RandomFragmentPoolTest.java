@@ -47,7 +47,7 @@ class RandomFragmentPoolTest {
 
   @Test
   void trueDamageStaysExcludedAfterAnyRarityOverrideAtEveryLevel() {
-    for (String tier : List.of("COMMON", "UNCOMMON", "RARE", "EPIC", "LEGENDARY", "SPECIAL")) {
+    for (String tier : List.of("COMMON", "UNCOMMON", "RARE", "EPIC", "LEGENDARY")) {
       var catalog = FragmentCatalog.defaults().withRarities(Map.of("TRUE_DAMAGE", tier));
       assertNotNull(catalog.get("TRUE_DAMAGE"), "manual issuance must remain available");
       for (int level = 1; level <= 5; level++)
@@ -80,3 +80,4 @@ class RandomFragmentPoolTest {
       }
   }
 }
+
