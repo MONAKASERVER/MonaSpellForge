@@ -108,7 +108,8 @@ public final class MonaSpellForgePlugin extends JavaPlugin {
             Bukkit.getPluginManager().registerEvents(editor,this);
             Bukkit.getPluginManager().registerEvents(stones,this);
             Bukkit.getPluginManager().registerEvents(fragmentStorage,this);
-            // Sword spell bindings are retained as data, not active equipment.
+            // Restore only owner-bound sword embedding; other magic equipment remains retired.
+            swords.managed();Bukkit.getPluginManager().registerEvents(swords,this);
             // Equipment interaction and alchemy are retired.
             var triggers=new SpellTriggerListener(spells,stones,swords,fragments,equipment);triggers.bedrockControls(bedrockControls);Bukkit.getPluginManager().registerEvents(triggers,this);
             Bukkit.getPluginManager().registerEvents(upgrades,this);

@@ -60,7 +60,6 @@ final class RetiredEquipmentSmoke {
                   Set.of(
                           "EquipmentRuntime",
                           "SpellEquipmentService",
-                          "SwordSpellService",
                           "MagicEquipmentService",
                           "MagicEquipmentMenu")
                       .contains(x.getListener().getClass().getSimpleName())),

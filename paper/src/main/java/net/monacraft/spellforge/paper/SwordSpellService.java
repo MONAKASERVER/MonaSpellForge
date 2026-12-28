@@ -29,6 +29,10 @@ import org.bukkit.plugin.Plugin;
 final class SwordSpellService implements Listener {
   private boolean managed;
 
+  private record Use(long millis, int tick) {}
+
+  private final java.util.Map<UUID, Use> lastUse = new java.util.HashMap<>();
+
   void managed() {
     managed = true;
   }
@@ -55,7 +59,6 @@ final class SwordSpellService implements Listener {
   }
 
   void openHeld(Player player) {
-    if(net.monacraft.spellforge.model.MagicEquipmentRetirement.RETIRED){player.sendMessage(net.monacraft.spellforge.model.MagicEquipmentRetirement.MESSAGE);return;}
     ItemStack held = player.getInventory().getItemInMainHand();
     if (!isSword(held)) {
       player.sendMessage(Component.text("魔術を埋め込む剣をメインハンドに持ってください", NamedTextColor.RED));
@@ -70,7 +73,9 @@ final class SwordSpellService implements Listener {
       player.sendMessage(Component.text("先に /msf open で魔術を保存してください", NamedTextColor.RED));
       return;
     }
-    SwordPicker holder = new SwordPicker(player.getUniqueId());
+    SwordPicker holder =
+        new SwordPicker(
+            player.getUniqueId(), saved.stream().limit(45).map(Circuit::circuitId).toList());
     Inventory inventory =
         Bukkit.createInventory(
             holder, 54, Component.text("剣の魔術スロット（1枠）", NamedTextColor.DARK_AQUA));
@@ -98,8 +103,16 @@ final class SwordSpellService implements Listener {
     if (!holder.owner.equals(player.getUniqueId())
         || event.getRawSlot() < 0
         || event.getRawSlot() >= 45) return;
-    List<Circuit> saved = circuits.getCircuits(player.getUniqueId());
-    if (event.getRawSlot() >= saved.size()) return;
+    if (event.getRawSlot() >= holder.circuits.size()) return;
+    Circuit selected =
+        circuits
+            .getCircuit(holder.circuits.get(event.getRawSlot()))
+            .filter(c -> c.ownerId().equals(player.getUniqueId()))
+            .orElse(null);
+    if (selected == null) {
+      player.sendMessage(Component.text("回路が削除されました。選択画面を開き直してください", NamedTextColor.RED));
+      return;
+    }
     ItemStack held = player.getInventory().getItemInMainHand();
     if (!isSword(held)) {
       player.closeInventory();
@@ -110,13 +123,11 @@ final class SwordSpellService implements Listener {
       player.closeInventory();
       return;
     }
-    bind(held, player, saved.get(event.getRawSlot()));
+    bind(held, player, selected);
     player.getInventory().setItemInMainHand(held);
     player.closeInventory();
     player.sendMessage(
-        Component.text(
-            "剣の魔術スロットへ「" + saved.get(event.getRawSlot()).name() + "」を埋め込みました",
-            NamedTextColor.GREEN));
+        Component.text("剣の魔術スロットへ「" + selected.name() + "」を埋め込みました", NamedTextColor.GREEN));
     player.playSound(player.getLocation(), Sound.BLOCK_ENCHANTMENT_TABLE_USE, 1f, 1.2f);
   }
 
@@ -126,18 +137,72 @@ final class SwordSpellService implements Listener {
     if (event.getHand() != EquipmentSlot.HAND
         || (event.getAction() != Action.RIGHT_CLICK_AIR
             && event.getAction() != Action.RIGHT_CLICK_BLOCK)) return;
-    ItemStack sword = event.getPlayer().getInventory().getItemInMainHand();
-    Binding binding = validate(sword, event.getPlayer());
-    if (binding == null) return;
-    event.setCancelled(true);
-    Circuit circuit = circuits.getCircuit(binding.circuitId).orElse(null);
+    if (castHeld(event.getPlayer())) event.setCancelled(true);
+  }
+
+  /** True consumes this input, including invalid bindings, so normal selection cannot also cast. */
+  boolean castHeld(Player player) {
+    ItemStack sword = player.getInventory().getItemInMainHand();
+    if (!isSword(sword) || !isBoundSword(sword)) return false;
+    Binding binding = validate(sword, player);
+    if (binding != null && binding.circuitId == null) return false;
+    if (!player.hasPermission("monaspellforge.use")
+        || !player.hasPermission("monaspellforge.cast")
+        || player.isDead()
+        || player.getGameMode() == org.bukkit.GameMode.SPECTATOR) {
+      player.sendMessage(Component.text("現在は剣の魔術を使用できません", NamedTextColor.RED));
+      return true;
+    }
+    long now = System.currentTimeMillis();
+    int tick = Bukkit.getCurrentTick();
+    Use previous = lastUse.get(player.getUniqueId());
+    if (previous != null && (previous.tick() == tick || now - previous.millis() < 250)) return true;
+    lastUse.put(player.getUniqueId(), new Use(now, tick));
+    if (binding == null) {
+      player.sendMessage(Component.text("この剣の所有者ではないか、魔術の署名が無効です", NamedTextColor.RED));
+      return true;
+    }
+    Circuit circuit =
+        circuits
+            .getCircuit(binding.circuitId)
+            .filter(c -> c.ownerId().equals(player.getUniqueId()))
+            .orElse(null);
     if (circuit == null) {
-      event.getPlayer().sendMessage(Component.text("埋め込まれた魔術回路が見つかりません", NamedTextColor.RED));
+      player.sendMessage(Component.text("埋め込まれた自分の魔術回路が見つかりません", NamedTextColor.RED));
+      return true;
+    }
+    var result = spells.castEmbedded(player, circuit, "MANUAL");
+    if (!result.accepted())
+      player.sendMessage(Component.text(result.message(), NamedTextColor.RED));
+    return true;
+  }
+
+  void removeHeld(Player player) {
+    ItemStack sword = player.getInventory().getItemInMainHand();
+    Binding binding = validate(sword, player);
+    if (binding == null) {
+      player.sendMessage(Component.text("自分の術式を埋め込んだ剣を持ってください", NamedTextColor.RED));
       return;
     }
-    var result = spells.castEmbedded(event.getPlayer(), circuit, "MANUAL");
-    if (!result.accepted())
-      event.getPlayer().sendMessage(Component.text(result.message(), NamedTextColor.RED));
+    empty(
+        sword,
+        player.getUniqueId(),
+        sword
+            .getItemMeta()
+            .getPersistentDataContainer()
+            .get(instanceKey, PersistentDataType.STRING));
+    player.getInventory().setItemInMainHand(sword);
+    player.sendMessage(Component.text("剣から術式を外しました。保存回路は残っています", NamedTextColor.GREEN));
+  }
+
+  @EventHandler
+  public void drag(org.bukkit.event.inventory.InventoryDragEvent event) {
+    if (event.getInventory().getHolder() instanceof SwordPicker) event.setCancelled(true);
+  }
+
+  @EventHandler
+  public void quit(org.bukkit.event.player.PlayerQuitEvent event) {
+    lastUse.remove(event.getPlayer().getUniqueId());
   }
 
   java.util.List<SpellEquipmentService.OwnedEquipment> owned(Player player) {
@@ -335,10 +400,12 @@ final class SwordSpellService implements Listener {
 
   private static final class SwordPicker implements InventoryHolder {
     final UUID owner;
+    final List<UUID> circuits;
     Inventory inventory;
 
-    SwordPicker(UUID owner) {
+    SwordPicker(UUID owner, List<UUID> circuits) {
       this.owner = owner;
+      this.circuits = List.copyOf(circuits);
     }
 
     @Override
