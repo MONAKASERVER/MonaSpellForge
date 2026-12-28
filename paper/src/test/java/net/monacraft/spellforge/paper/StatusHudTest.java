@@ -34,4 +34,14 @@ class StatusHudTest {
                     20, 20, 100, 100, Component.text("選択魔術: 未登録"), Component.text("観測: Zombie")))
             .endsWith("選択魔術: 未登録 | 観測: Zombie"));
   }
+
+  @Test
+  void preservesLiveHudModesAndAliases() {
+    assertEquals(StatusHud.HudMode.SIDEBAR, StatusHud.HudMode.parse("sb"));
+    assertEquals(StatusHud.HudMode.BOSSBAR, StatusHud.HudMode.parse("bossbar"));
+    assertEquals(StatusHud.HudMode.ACTIONBAR, StatusHud.HudMode.parse("actionbar"));
+    assertEquals(StatusHud.HudMode.OFF, StatusHud.HudMode.parse("非表示"));
+    assertNull(StatusHud.HudMode.parse("invalid"));
+    assertNull(StatusHud.HudMode.parse(null));
+  }
 }

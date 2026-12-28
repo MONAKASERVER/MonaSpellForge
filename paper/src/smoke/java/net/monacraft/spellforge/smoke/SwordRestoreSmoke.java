@@ -65,6 +65,28 @@ final class SwordRestoreSmoke {
       p.setGameMode(GameMode.SURVIVAL);
       p.getInventory().clear();
       var plugin = Bukkit.getPluginManager().getPlugin("MonaSpellForge");
+      var hud = field(plugin, "hud");
+      double maxHealth = p.getAttribute(org.bukkit.attribute.Attribute.MAX_HEALTH).getValue();
+      for (String mode : List.of("sidebar", "bossbar", "off", "actionbar")) {
+        var change =
+            new org.bukkit.event.player.PlayerCommandPreprocessEvent(p, "/msf hud " + mode);
+        Bukkit.getPluginManager().callEvent(change);
+        check(change.isCancelled(), "preserved HUD command handles " + mode);
+        check(
+            ((Map<?, ?>) field(hud, "bossBars")).containsKey(p.getUniqueId())
+                == mode.equals("bossbar"),
+            "HUD bossbar lifecycle: " + mode);
+        check(
+            ((Map<?, ?>) field(hud, "sidebars")).containsKey(p.getUniqueId())
+                == mode.equals("sidebar"),
+            "HUD sidebar lifecycle: " + mode);
+      }
+      check(
+          p.hasMetadata("msf_mp") && p.hasMetadata("msf_max_mp") && p.hasMetadata("msf_spell"),
+          "HUD integration metadata remains available");
+      check(
+          p.getAttribute(org.bukkit.attribute.Attribute.MAX_HEALTH).getValue() == maxHealth,
+          "HUD does not alter actual maximum health");
       var gear = field(plugin, "equipment");
       var swords = field(gear, "swords");
       check(field(plugin, "equipmentRuntime") == null, "other equipment runtime stays retired");

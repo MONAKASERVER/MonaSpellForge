@@ -1,5 +1,7 @@
 # MonaSpellForge
 
+Paper alpha.53は、稼働中のHUD切替（sidebar / bossbar / actionbar / off）、プレイヤー別設定と連携用メタデータを引き継ぎ、alpha.52の剣復活・alpha.51のショップ在庫・alpha.50の表示改善をまとめた反映版です。
+
 Paper alpha.52は `/msf sword` による通常・カスタム剣への1枠の術式埋め込みと右クリック発動を復活させます。`/msf sword remove` で取り外せます。他の魔術装備は廃止を維持し、剣と通常選択魔術の二重発動を防ぎます。Paper側のみの更新です。[操作・復活範囲](docs/sword-restore-alpha52-ja.md)。
 
 alpha.51はカスタム欠片ショップの在庫を出品者が-1（無制限）または0～1024に設定できるようにします。既存・新規出品の既定値は無制限。有限在庫の確保・失敗時の返却・出品後の補充に対応します。PaperとMod双方の更新が必要です。[操作・決済・移行](docs/market-stock-alpha51-ja.md)。
