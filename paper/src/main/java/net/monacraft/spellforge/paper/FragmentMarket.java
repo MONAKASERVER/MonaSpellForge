@@ -23,7 +23,15 @@ final class FragmentMarket implements AutoCloseable {
     void grant(UUID owner, UUID template, int revision, UUID token);
   }
 
-  record Listing(UUID id, UUID seller, UUID template, int revision, long cents, boolean active) {}
+  record Listing(
+      UUID id,
+      UUID seller,
+      UUID template,
+      int revision,
+      long cents,
+      boolean active,
+      int stock,
+      int initialStock) {}
 
   record Order(
       UUID id,
@@ -61,6 +69,7 @@ final class FragmentMarket implements AutoCloseable {
           "CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,buyer TEXT NOT NULL,seller TEXT"
               + " NOT NULL,template TEXT NOT NULL,revision INTEGER NOT NULL,listing TEXT NOT"
               + " NULL,cents INTEGER NOT NULL,state TEXT NOT NULL,created INTEGER NOT NULL)");
+      s.execute("CREATE INDEX IF NOT EXISTS orders_listing_state ON orders(listing,state)");
       s.execute(
           "CREATE TABLE IF NOT EXISTS claims(buyer TEXT,template TEXT,revision INTEGER,order_id"
               + " TEXT UNIQUE,PRIMARY KEY(buyer,template,revision))");
@@ -69,6 +78,26 @@ final class FragmentMarket implements AutoCloseable {
       s.execute(
           "CREATE TABLE IF NOT EXISTS payouts(id TEXT PRIMARY KEY,seller TEXT NOT NULL,cents"
               + " INTEGER NOT NULL,state TEXT NOT NULL,created INTEGER NOT NULL)");
+      // Additive migration: legacy listings were unlimited.
+      var columns = new HashSet<String>();
+      try (var r = s.executeQuery("PRAGMA table_info(listings)")) {
+        while (r.next()) columns.add(r.getString("name"));
+      }
+      if (!columns.contains("stock"))
+        s.execute(
+            "ALTER TABLE listings ADD COLUMN stock INTEGER NOT NULL DEFAULT -1 CHECK(stock BETWEEN"
+                + " -1 AND 1024)");
+      if (!columns.contains("initial_stock"))
+        s.execute("ALTER TABLE listings ADD COLUMN initial_stock INTEGER NOT NULL DEFAULT -1");
+      columns.clear();
+      try (var r = s.executeQuery("PRAGMA table_info(orders)")) {
+        while (r.next()) columns.add(r.getString("name"));
+      }
+      if (!columns.contains("reserved"))
+        s.execute("ALTER TABLE orders ADD COLUMN reserved INTEGER NOT NULL DEFAULT 0");
+      s.execute(
+          "CREATE TABLE IF NOT EXISTS stock_requests(id TEXT PRIMARY KEY,listing TEXT NOT"
+              + " NULL,seller TEXT NOT NULL,stock INTEGER NOT NULL)");
       s.executeUpdate("UPDATE orders SET state='REVIEW' WHERE state='DEBITING'");
       s.executeUpdate("UPDATE payouts SET state='REVIEW' WHERE state='PAYING'");
     }
@@ -116,7 +145,9 @@ final class FragmentMarket implements AutoCloseable {
         UUID.fromString(r.getString("template")),
         r.getInt("revision"),
         r.getLong("cents"),
-        r.getInt("active") != 0);
+        r.getInt("active") != 0,
+        r.getInt("stock"),
+        r.getInt("initial_stock"));
   }
 
   synchronized Listing active(UUID template, int revision) {
@@ -149,6 +180,23 @@ final class FragmentMarket implements AutoCloseable {
   }
 
   synchronized Listing list(UUID request, UUID seller, UUID template, int revision, long cents) {
+    return list(request, seller, template, revision, cents, -1);
+  }
+
+  static int stock(String raw) {
+    try {
+      if (raw == null || !raw.matches("-1|0|[1-9][0-9]{0,3}")) throw new IllegalArgumentException();
+      int value = Integer.parseInt(raw);
+      if (value < -1 || value > 1024) throw new IllegalArgumentException();
+      return value;
+    } catch (RuntimeException e) {
+      throw new IllegalArgumentException("在庫は-1（無制限）または0～1024の整数を指定してください");
+    }
+  }
+
+  synchronized Listing list(
+      UUID request, UUID seller, UUID template, int revision, long cents, int stock) {
+    stock(Integer.toString(stock));
     if (cents < 1 || cents > MAX_PRICE) throw new IllegalArgumentException("価格が範囲外です");
     if (!seller.equals(goods.author(template, revision)) || !goods.sellable(template, revision))
       throw new IllegalArgumentException("自作の販売可能な欠片だけ出品できます。購入品は転売できません");
@@ -157,21 +205,65 @@ final class FragmentMarket implements AutoCloseable {
       if (!old.seller.equals(seller)
           || !old.template.equals(template)
           || old.revision != revision
-          || old.cents != cents) throw new IllegalArgumentException("要求IDが一致しません");
+          || old.cents != cents
+          || old.initialStock != stock) throw new IllegalArgumentException("要求IDが一致しません");
       return old;
     }
     try {
       execute(
-          "INSERT INTO listings VALUES(?,?,?,?,?,1,?)",
+          "INSERT INTO"
+              + " listings(id,seller,template,revision,cents,active,created,stock,initial_stock)"
+              + " VALUES(?,?,?,?,?,1,?,?,?)",
           request,
           seller,
           template,
           revision,
           cents,
-          System.currentTimeMillis());
+          System.currentTimeMillis(),
+          stock,
+          stock);
       return listing(request);
     } catch (SQLException e) {
       throw new IllegalArgumentException("この欠片は出品済みです。価格を変える場合は先に取り下げてください");
+    }
+  }
+
+  synchronized void stock(UUID request, UUID listing, UUID seller, int stock) {
+    stock(Integer.toString(stock));
+    try {
+      db.setAutoCommit(false);
+      try {
+        try (var q = db.prepareStatement("SELECT * FROM stock_requests WHERE id=?")) {
+          q.setString(1, request.toString());
+          try (var r = q.executeQuery()) {
+            if (r.next()) {
+              if (!r.getString("listing").equals(listing.toString())
+                  || !r.getString("seller").equals(seller.toString())
+                  || r.getInt("stock") != stock) throw new IllegalArgumentException("要求IDが一致しません");
+              db.commit();
+              return;
+            }
+          }
+        }
+        if (execute(
+                "UPDATE listings SET stock=? WHERE id=? AND seller=? AND active=1 AND NOT EXISTS"
+                    + " (SELECT 1 FROM orders WHERE listing=? AND state IN"
+                    + " ('DEBITING','DEBITED','REVIEW'))",
+                stock,
+                listing,
+                seller,
+                listing)
+            != 1) throw new IllegalArgumentException("自分の有効な出品を選んでください。未完了・要確認の決済がある間は在庫を変更できません");
+        execute("INSERT INTO stock_requests VALUES(?,?,?,?)", request, listing, seller, stock);
+        db.commit();
+      } catch (SQLException | RuntimeException e) {
+        db.rollback();
+        throw e;
+      } finally {
+        db.setAutoCommit(true);
+      }
+    } catch (SQLException e) {
+      throw new IllegalStateException(e);
     }
   }
 
@@ -217,6 +309,7 @@ final class FragmentMarket implements AutoCloseable {
     Listing l = Objects.requireNonNull(listing(listingId), "出品がありません");
     if (!l.active || l.cents != expectedCents)
       throw new IllegalArgumentException("出品・価格が変わりました。更新してください");
+    if (l.stock == 0) throw new IllegalArgumentException("在庫切れです");
     if (l.seller.equals(buyer)) throw new IllegalArgumentException("自分の出品は購入できません");
     if (!goods.sellable(l.template, l.revision)
         || !l.seller.equals(goods.author(l.template, l.revision)))
@@ -225,9 +318,17 @@ final class FragmentMarket implements AutoCloseable {
     try {
       db.setAutoCommit(false);
       try {
+        if (execute(
+                "UPDATE listings SET stock=CASE WHEN stock=-1 THEN -1 ELSE stock-1 END WHERE id=?"
+                    + " AND active=1 AND cents=? AND (stock=-1 OR stock>0)",
+                l.id,
+                expectedCents)
+            != 1) throw new IllegalArgumentException("在庫切れ、または出品が変更されました");
         execute("INSERT INTO claims VALUES(?,?,?,?)", buyer, l.template, l.revision, request);
         execute(
-            "INSERT INTO orders VALUES(?,?,?,?,?,?,?,'DEBITING',?)",
+            "INSERT INTO"
+                + " orders(id,buyer,seller,template,revision,listing,cents,state,created,reserved)"
+                + " VALUES(?,?,?,?,?,?,?,'DEBITING',?,?)",
             request,
             buyer,
             l.seller,
@@ -235,10 +336,12 @@ final class FragmentMarket implements AutoCloseable {
             l.revision,
             l.id,
             l.cents,
-            System.currentTimeMillis());
+            System.currentTimeMillis(),
+            l.stock == -1 ? 0 : 1);
         db.commit();
-      } catch (SQLException e) {
+      } catch (SQLException | RuntimeException e) {
         db.rollback();
+        if (e instanceof IllegalArgumentException a) throw a;
         throw new IllegalArgumentException("同じ欠片は購入済み、または決済処理中です");
       } finally {
         db.setAutoCommit(true);
@@ -274,7 +377,14 @@ final class FragmentMarket implements AutoCloseable {
     try {
       db.setAutoCommit(false);
       try {
-        execute("UPDATE orders SET state='DECLINED' WHERE id=?", id);
+        execute(
+            "UPDATE listings SET stock=stock+1 WHERE id=(SELECT listing FROM orders WHERE id=? AND"
+                + " reserved=1 AND state IN ('DEBITING','REVIEW')) AND stock>=0",
+            id);
+        execute(
+            "UPDATE orders SET state='DECLINED',reserved=0 WHERE id=? AND state IN"
+                + " ('DEBITING','REVIEW')",
+            id);
         execute("DELETE FROM claims WHERE order_id=?", id);
         db.commit();
       } catch (Exception e) {

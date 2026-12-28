@@ -131,8 +131,13 @@ final class WorkshopService implements AutoCloseable {
             owner,
             uuid(q, "id"),
             q.get("revision").getAsInt(),
-            FragmentMarket.price(text(q, "price")));
+            FragmentMarket.price(text(q, "price")),
+            q.has("stock") ? FragmentMarket.stock(text(q, "stock")) : -1);
         return "出品しました。売上は受取ボタンからMONAへ戻せます";
+      }
+      case "stock" -> {
+        market.stock(request, uuid(q, "id"), owner, FragmentMarket.stock(text(q, "stock")));
+        return "在庫を更新しました";
       }
       case "cancel" -> {
         market.cancel(uuid(q, "id"), owner);
@@ -237,6 +242,7 @@ final class WorkshopService implements AutoCloseable {
                 ? custom.managed(owner, page, hidden, search)
                 : custom.history(owner, UUID.fromString(project), page);
     data.addProperty("management", true);
+    data.addProperty("marketStock", true);
     data.addProperty("templateHasNext", managed.size() > 8);
     data.addProperty("project", project);
     data.addProperty("hidden", hidden);
@@ -248,6 +254,7 @@ final class WorkshopService implements AutoCloseable {
       x.addProperty("stored", custom.storedCount(owner, t.id(), t.revision()));
       var listing = market.active(t.id(), t.revision());
       x.addProperty("listingId", listing == null ? "" : listing.id().toString());
+      x.addProperty("listingStock", listing == null ? -1 : listing.stock());
       x.addProperty("listingPrice", listing == null ? "" : FragmentMarket.amount(listing.cents()));
       x.addProperty("source", t.body().circuitId().toString());
       x.addProperty("sourceRevision", t.body().revision());
@@ -262,6 +269,7 @@ final class WorkshopService implements AutoCloseable {
       if (t == null) continue;
       JsonObject x = metadata(t);
       x.addProperty("id", l.id().toString());
+      x.addProperty("stock", l.stock());
       x.addProperty("cents", l.cents());
       x.addProperty("price", FragmentMarket.amount(l.cents()));
       x.addProperty("mine", l.seller().equals(owner));
@@ -285,8 +293,7 @@ final class WorkshopService implements AutoCloseable {
       orders.add(x);
     }
     data.add("orders", orders);
-    var purchases =
-        view == 5 ? market.purchases(owner, page) : List.<FragmentMarket.Order>of();
+    var purchases = view == 5 ? market.purchases(owner, page) : List.<FragmentMarket.Order>of();
     data.addProperty("purchaseHasNext", purchases.size() > 8);
     var bought = new JsonArray();
     for (var order : purchases.stream().limit(8).toList()) {

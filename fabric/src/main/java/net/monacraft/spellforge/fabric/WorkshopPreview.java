@@ -57,6 +57,7 @@ final class WorkshopPreview {
                     d.addProperty("message", "");
                     d.addProperty("page", 0);
                     d.addProperty("management", true);
+                    d.addProperty("marketStock", true);
                     d.addProperty("templateHasNext", false);
                     for (String key :
                         List.of(
@@ -79,6 +80,8 @@ final class WorkshopPreview {
                       j.addProperty("owned", 2);
                       j.addProperty("listingId", "");
                       j.addProperty("listingPrice", "");
+                      j.addProperty("listingStock", -1);
+                      j.addProperty("stock", -1);
                       j.addProperty("source", UUID.randomUUID().toString());
                       j.addProperty("sourceRevision", 51);
                       j.addProperty("updated", 1798380000000L);
@@ -232,9 +235,39 @@ final class WorkshopPreview {
                         check(
                             lastQuery.get("action").getAsString().equals("openPurchase"),
                             "placement never sends another payment request");
-                      if (ticks == 135) {
+                      if (ticks == 135) click(c, "欠片管理");
+                      if (ticks == 140) click(c, "神鳴追尾弾");
+                      if (ticks == 145) click(c, "在庫 無制限");
+                      if (ticks == 150) {
+                        check(
+                            c.screen instanceof MarketStockScreen,
+                            "stock uses a dedicated input screen");
+                        var input =
+                            c.screen.children().stream()
+                                .filter(EditBox.class::isInstance)
+                                .map(EditBox.class::cast)
+                                .findFirst()
+                                .orElseThrow();
+                        input.setValue("1025");
+                        click(c, "適用");
+                        check(c.screen instanceof MarketStockScreen, "invalid stock cannot submit");
+                        input.setValue("1024");
+                        shot(c, "alpha51-stock-input.png");
+                      }
+                      if (ticks == 155) click(c, "適用");
+                      if (ticks == 160) {
+                        check(c.screen == screen, "stock setting returns to manager");
+                        shot(c, "alpha51-stock-manager.png");
+                        click(c, "出品");
+                      }
+                      if (ticks == 165) click(c, "Yes");
+                      if (ticks == 170) {
+                        check(
+                            lastQuery.get("action").getAsString().equals("list")
+                                && lastQuery.get("stock").getAsString().equals("1024"),
+                            "listing sends explicit finite stock");
                         org.slf4j.LoggerFactory.getLogger("MonaSpellForge")
-                            .info("WORKSHOP_UI_COMPLETE alpha46");
+                            .info("WORKSHOP_UI_COMPLETE alpha51");
                         c.stop();
                       }
                     } catch (Exception e) {

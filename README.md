@@ -1,5 +1,7 @@
 # MonaSpellForge
 
+alpha.51はカスタム欠片ショップの在庫を出品者が-1（無制限）または0～1024に設定できるようにします。既存・新規出品の既定値は無制限。有限在庫の確保・失敗時の返却・出品後の補充に対応します。PaperとMod双方の更新が必要です。[操作・決済・移行](docs/market-stock-alpha51-ja.md)。
+
 alpha.50はホバー説明を小型化し、創造欠片の保存された内部回路を閲覧専用のノード図で表示します。エラー・状態の全文画面とコピーも追加します。内部回路の取得にはPaper・Mod双方の更新とMain再起動が必要です。[操作・権限・検証](docs/readable-editor-alpha50-ja.md)。
 
 Paper alpha.49は統合版に装備なしの魔術操作を追加します。空手で素早く2回しゃがむと8件×4ページの選択画面、選択後は空手のタップ・攻撃操作で発動できます。`/msf select`・`/msf cast` とタップ発動ON/OFFにも対応します。Main再起動が必要で、Java Mod alpha.48はそのまま利用できます。[操作・設定・検証範囲](docs/bedrock-hand-controls-alpha49-ja.md)。

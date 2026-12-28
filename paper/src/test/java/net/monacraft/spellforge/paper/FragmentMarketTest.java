@@ -221,4 +221,140 @@ class FragmentMarketTest {
     for (String value : List.of("0", "-1", "NaN", "1.001", "1e2", "1000000001"))
       assertThrows(IllegalArgumentException.class, () -> FragmentMarket.price(value));
   }
+
+  @Test
+  void finiteStockSellsOutWithoutChargingAnotherBuyerAndCanRestock() throws Exception {
+    var m = new Money();
+    try (var e = new FragmentMarket(temp.resolve("m"), m, new Goods())) {
+      var request = UUID.randomUUID();
+      var l = e.list(request, author, template, 1, 55, 1);
+      var purchase = UUID.randomUUID();
+      assertEquals("COMPLETE", e.buy(purchase, buyer, l.id(), 55).state());
+      assertEquals(0, e.listing(l.id()).stock());
+      e.buy(purchase, buyer, l.id(), 55);
+      e.list(request, author, template, 1, 55, 1);
+      assertEquals(0, e.listing(l.id()).stock());
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> e.buy(UUID.randomUUID(), UUID.randomUUID(), l.id(), 55));
+      assertEquals(1, m.debits);
+      e.stock(UUID.randomUUID(), l.id(), author, 1024);
+      e.buy(UUID.randomUUID(), UUID.randomUUID(), l.id(), 55);
+      assertEquals(1023, e.listing(l.id()).stock());
+    }
+  }
+
+  @Test
+  void unlimitedAndZeroStockAndIdempotentStockUpdates() throws Exception {
+    var m = new Money();
+    try (var e = new FragmentMarket(temp.resolve("m"), m, new Goods())) {
+      var l = e.list(UUID.randomUUID(), author, template, 1, 55, 0);
+      assertThrows(
+          IllegalArgumentException.class, () -> e.buy(UUID.randomUUID(), buyer, l.id(), 55));
+      assertEquals(0, m.debits);
+      var req = UUID.randomUUID();
+      e.stock(req, l.id(), author, 2);
+      e.buy(UUID.randomUUID(), buyer, l.id(), 55);
+      e.stock(req, l.id(), author, 2);
+      assertEquals(1, e.listing(l.id()).stock());
+      assertThrows(IllegalArgumentException.class, () -> e.stock(req, l.id(), author, -1));
+      assertThrows(
+          IllegalArgumentException.class, () -> e.stock(UUID.randomUUID(), l.id(), buyer, 1024));
+      e.stock(UUID.randomUUID(), l.id(), author, -1);
+      for (int i = 0; i < 10; i++) e.buy(UUID.randomUUID(), UUID.randomUUID(), l.id(), 55);
+      assertEquals(-1, e.listing(l.id()).stock());
+    }
+  }
+
+  @Test
+  void failedAndDuplicatePurchasesRestoreFiniteStockExactlyOnce() throws Exception {
+    var m = new Money();
+    m.fail = true;
+    try (var e = new FragmentMarket(temp.resolve("m"), m, new Goods())) {
+      var l = e.list(UUID.randomUUID(), author, template, 1, 55, 2);
+      var req = UUID.randomUUID();
+      e.buy(req, buyer, l.id(), 55);
+      assertEquals(2, e.listing(l.id()).stock());
+      e.buy(req, buyer, l.id(), 55);
+      assertEquals(2, e.listing(l.id()).stock());
+      m.fail = false;
+      e.buy(UUID.randomUUID(), buyer, l.id(), 55);
+      assertThrows(
+          IllegalArgumentException.class, () -> e.buy(UUID.randomUUID(), buyer, l.id(), 55));
+      assertEquals(1, e.listing(l.id()).stock());
+      assertEquals(2, m.debits);
+    }
+  }
+
+  @Test
+  void reviewReservationSurvivesRestartAndUnpaidResolutionRestoresOnce() throws Exception {
+    var m = new Money();
+    m.unknown = true;
+    var path = temp.resolve("m");
+    UUID listing, req = UUID.randomUUID();
+    try (var e = new FragmentMarket(path, m, new Goods())) {
+      listing = e.list(UUID.randomUUID(), author, template, 1, 55, 1).id();
+      e.buy(req, buyer, listing, 55);
+      assertEquals(0, e.listing(listing).stock());
+      assertThrows(
+          IllegalArgumentException.class, () -> e.stock(UUID.randomUUID(), listing, author, -1));
+    }
+    try (var e = new FragmentMarket(path, m, new Goods())) {
+      assertEquals(0, e.listing(listing).stock());
+      e.resolve(req, false, false);
+      assertEquals(1, e.listing(listing).stock());
+      assertThrows(IllegalArgumentException.class, () -> e.resolve(req, false, false));
+      assertEquals(1, e.listing(listing).stock());
+      e.stock(UUID.randomUUID(), listing, author, 1024);
+    }
+  }
+
+  @Test
+  void pendingDeliveryKeepsStockReservedUntilRecovered() throws Exception {
+    var m = new Money();
+    var g = new Goods();
+    g.full = true;
+    try (var e = new FragmentMarket(temp.resolve("m"), m, g)) {
+      var l = e.list(UUID.randomUUID(), author, template, 1, 55, 1);
+      assertEquals("DEBITED", e.buy(UUID.randomUUID(), buyer, l.id(), 55).state());
+      assertEquals(0, e.listing(l.id()).stock());
+      assertThrows(
+          IllegalArgumentException.class, () -> e.stock(UUID.randomUUID(), l.id(), author, 1));
+      g.full = false;
+      e.recover(buyer);
+      e.recover(buyer);
+      assertEquals(0, e.listing(l.id()).stock());
+      assertEquals(1, m.debits);
+      e.stock(UUID.randomUUID(), l.id(), author, -1);
+    }
+  }
+
+  @Test
+  void legacyListingsMigrateToUnlimitedAndMigrationCanReopen() throws Exception {
+    var path = temp.resolve("legacy");
+    var id = UUID.randomUUID();
+    try (var db = java.sql.DriverManager.getConnection("jdbc:sqlite:" + path);
+        var s = db.createStatement()) {
+      s.execute(
+          "CREATE TABLE listings(id TEXT PRIMARY KEY,seller TEXT NOT NULL,template TEXT NOT"
+              + " NULL,revision INTEGER NOT NULL,cents INTEGER NOT NULL,active INTEGER NOT"
+              + " NULL,created INTEGER NOT NULL)");
+      s.execute(
+          "INSERT INTO listings VALUES('" + id + "','" + author + "','" + template + "',1,55,1,0)");
+    }
+    for (int i = 0; i < 2; i++)
+      try (var e = new FragmentMarket(path, new Money(), new Goods())) {
+        assertEquals(-1, e.listing(id).stock());
+        assertEquals(55, e.listing(id).cents());
+      }
+  }
+
+  @Test
+  void stockInputIsStrictlyBounded() {
+    assertEquals(-1, FragmentMarket.stock("-1"));
+    assertEquals(0, FragmentMarket.stock("0"));
+    assertEquals(1024, FragmentMarket.stock("1024"));
+    for (String value : List.of("-2", "1025", "1.0", "1e2", "", "01", " 2", "2147483648"))
+      assertThrows(IllegalArgumentException.class, () -> FragmentMarket.stock(value));
+  }
 }

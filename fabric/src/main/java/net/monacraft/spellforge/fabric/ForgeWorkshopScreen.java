@@ -17,6 +17,7 @@ final class ForgeWorkshopScreen extends Screen {
   private String selected = "", name = "", description = "", price = "100", status = "読み込み中…";
   private String project = "", revisionTarget = "", revisionName = "", search = "";
   private int headRevision;
+  private String stock = "-1";
   private boolean hidden;
   private String pendingAction = "";
   private UUID pending;
@@ -85,6 +86,10 @@ final class ForgeWorkshopScreen extends Screen {
     return text(e, "id") + (tab == 2 ? ":" + text(e, "revision") : "");
   }
 
+  private static String stockText(JsonObject e, String key) {
+    return !e.has(key) || text(e, key).equals("-1") ? "無制限" : text(e, key);
+  }
+
   private boolean manager() {
     return data.has("management") && data.get("management").getAsBoolean();
   }
@@ -132,7 +137,7 @@ final class ForgeWorkshopScreen extends Screen {
               + (tab == 4 ? text(e, "state") : text(e, "name"))
               + (tab == 2 ? " v" + text(e, "revision") + " · " + text(e, "id").substring(0, 8) : "")
               + (tab == 5 ? " v" + text(e, "revision") : "")
-              + (tab == 3 ? " / " + text(e, "price") + " MONA" : "");
+              + (tab == 3 ? " / " + text(e, "price") + " MONA / 在庫 " + stockText(e, "stock") : "");
       var b =
           button(
               label,
@@ -141,6 +146,7 @@ final class ForgeWorkshopScreen extends Screen {
               cw - 4,
               () -> {
                 selected = id;
+                if (tab == 2) stock = e.has("listingStock") ? text(e, "listingStock") : "-1";
                 if (tab == 1 && revisionTarget.isBlank()) {
                   name = text(e, "name");
                   if (name.length() > 48) name = name.substring(0, 48);
@@ -200,7 +206,7 @@ final class ForgeWorkshopScreen extends Screen {
     if (tab == 2) {
       edit(x + 10, dy + 43, Math.min(110, w / 3), price, 14, "価格（MONA）", v -> price = v);
       int controlX = x + 14 + Math.min(110, w / 3),
-          controlW = Math.max(30, (w - (controlX - x) - 14) / 3);
+          controlW = Math.max(30, (w - (controlX - x) - 20) / 4);
       button(
                   project.isBlank() ? "版履歴" : "一覧へ",
                   controlX,
@@ -248,6 +254,30 @@ final class ForgeWorkshopScreen extends Screen {
                   })
               .active =
           pending == null && manager() && e != null && !uncertain;
+      button(
+                  "在庫 " + (stock.equals("-1") ? "無制限" : stock),
+                  controlX + 3 * (controlW + 2),
+                  dy + 43,
+                  controlW,
+                  () -> {
+                    minecraft.setScreen(
+                        new MarketStockScreen(
+                            this,
+                            stock,
+                            value -> {
+                              stock = value;
+                              if (e != null && !text(e, "listingId").isBlank()) {
+                                JsonObject q = new JsonObject();
+                                q.addProperty("id", text(e, "listingId"));
+                                q.addProperty("stock", stock);
+                                confirm(
+                                    "残り在庫を " + stock + "（-1=無制限）に変更しますか？",
+                                    () -> action("stock", q));
+                              } else rebuildWidgets();
+                            }));
+                  })
+              .active =
+          pending == null && !uncertain && data.has("marketStock");
       edit(x + 10, dy + 66, (w - 28) / 2, search, 48, "名前・説明で検索", v -> search = v);
       button("検索", x + 14 + (w - 28) / 2, dy + 66, (w - 28) / 4, () -> managementRefresh()).active =
           pending == null && manager();
@@ -340,6 +370,10 @@ final class ForgeWorkshopScreen extends Screen {
             && !uncertain
             && tab != 4
             && e != null
+            && (tab != 3
+                || e.get("mine").getAsBoolean()
+                || !e.has("stock")
+                || e.get("stock").getAsInt() != 0)
             && (tab != 5 || e.has("ready") && e.get("ready").getAsBoolean())
             && (tab != 1 || text(e, "error").isEmpty())
             && (tab != 2 || e.get("sellable").getAsBoolean() || !text(e, "listingId").isBlank());
@@ -421,9 +455,20 @@ final class ForgeWorkshopScreen extends Screen {
         confirm("v" + text(e, "revision") + "の出品を取り下げますか？", () -> action("cancel", q));
         return;
       }
+      if (!data.has("marketStock")) {
+        status = "在庫設定にはサーバー側alpha.51以降への更新が必要です";
+        return;
+      }
+      q.addProperty("stock", stock);
       q.addProperty("price", price);
       confirm(
-          "「" + text(e, "name") + "」を " + price + " MONAで出品しますか？購入者への再配布は禁止されます。",
+          "「"
+              + text(e, "name")
+              + "」を "
+              + price
+              + " MONA、在庫 "
+              + stock
+              + "（-1=無制限）で出品しますか？購入者への再配布は禁止されます。",
           () -> action("list", q));
     } else if (e.get("mine").getAsBoolean()) confirm("この出品を取り下げますか？", () -> action("cancel", q));
     else {
@@ -554,7 +599,10 @@ final class ForgeWorkshopScreen extends Screen {
                 + " / "
                 + (text(e, "listingId").isBlank()
                     ? "未出品"
-                    : "出品中 " + text(e, "listingPrice") + " MONA"),
+                    : "出品中 "
+                        + text(e, "listingPrice")
+                        + " MONA / 在庫 "
+                        + stockText(e, "listingStock")),
             x + 12,
             dy + 31,
             w - 24,
