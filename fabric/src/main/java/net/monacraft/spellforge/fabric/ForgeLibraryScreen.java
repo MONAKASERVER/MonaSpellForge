@@ -71,7 +71,7 @@ final class ForgeLibraryScreen extends Screen {
         button("更新", layout().footer(2), () -> send(SpellForgeProtocol.Type.CIRCUIT_LIBRARY_REQ, null));
         button("閉じる", layout().footer(3), this::onClose);
         button("欠片工房",layout().footer(4),()->openWorkshop(0));
-        button("ショップ",layout().footer(5),()->openWorkshop(3));
+        button("欠片管理",layout().footer(5),()->openWorkshop(2));
         button(wide() ? "選んだ魔術を編集" : "編集", layout().action(0),
                 () -> send(SpellForgeProtocol.Type.CIRCUIT_OPEN_REQ, selected)).active = summary() != null;
         String toggle = wide() ? summary() != null && summary().active() ? "自動発動を無効化" : "自動発動を有効化" : "有効 / 無効";

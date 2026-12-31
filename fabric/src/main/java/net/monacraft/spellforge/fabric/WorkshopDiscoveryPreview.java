@@ -84,7 +84,7 @@ final class WorkshopDiscoveryPreview {
                         check(
                             probe != null && probes == 1,
                             "cached Hub result triggers fresh HELLO to current backend");
-                        click(c, "ショップ");
+                        click(c, "欠片管理");
                         check(probes == 1, "repeated clicks keep one pending discovery");
                       }
                       if (ticks == 15) {
@@ -114,7 +114,7 @@ final class WorkshopDiscoveryPreview {
                       if (ticks == 40) shot(c, "alpha42-main-discovery.png");
                       if (ticks == 45) click(c, "戻る");
                       if (ticks == 50) {
-                        click(c, "ショップ");
+                        click(c, "欠片管理");
                         check(
                             probes == 2,
                             "cached Main success is also rechecked on another backend");

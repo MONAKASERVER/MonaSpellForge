@@ -46,9 +46,11 @@ final class FragmentMarket implements AutoCloseable {
   record Payout(UUID id, UUID seller, long cents, String state) {}
 
   static final long MAX_PRICE = 100_000_000_000L;
+  static final String RETIRED_MESSAGE = "魔術ショップは廃止されました。購入済み欠片と旧取引の売上受取は引き続き利用できます";
   private final Connection db;
   private final Money money;
   private final Goods goods;
+  private boolean retired;
 
   FragmentMarket(Path path, Money money, Goods goods) throws SQLException {
     this.money = money;
@@ -101,6 +103,20 @@ final class FragmentMarket implements AutoCloseable {
       s.executeUpdate("UPDATE orders SET state='REVIEW' WHERE state='DEBITING'");
       s.executeUpdate("UPDATE payouts SET state='REVIEW' WHERE state='PAYING'");
     }
+  }
+
+  /** Stop new commerce without deleting paid orders, claims, stock history or proceeds. */
+  synchronized void retire() {
+    try {
+      execute("UPDATE listings SET active=0 WHERE active=1");
+      retired = true;
+    } catch (SQLException e) {
+      throw new IllegalStateException("魔術ショップの廃止処理に失敗しました", e);
+    }
+  }
+
+  private void requireTrading() {
+    if (retired) throw new IllegalArgumentException(RETIRED_MESSAGE);
   }
 
   static long price(String raw) {
@@ -196,6 +212,7 @@ final class FragmentMarket implements AutoCloseable {
 
   synchronized Listing list(
       UUID request, UUID seller, UUID template, int revision, long cents, int stock) {
+    requireTrading();
     stock(Integer.toString(stock));
     if (cents < 1 || cents > MAX_PRICE) throw new IllegalArgumentException("価格が範囲外です");
     if (!seller.equals(goods.author(template, revision)) || !goods.sellable(template, revision))
@@ -229,6 +246,7 @@ final class FragmentMarket implements AutoCloseable {
   }
 
   synchronized void stock(UUID request, UUID listing, UUID seller, int stock) {
+    requireTrading();
     stock(Integer.toString(stock));
     try {
       db.setAutoCommit(false);
@@ -300,6 +318,7 @@ final class FragmentMarket implements AutoCloseable {
   }
 
   synchronized Order buy(UUID request, UUID buyer, UUID listingId, long expectedCents) {
+    requireTrading();
     Order old = order(request);
     if (old != null) {
       if (!old.buyer.equals(buyer) || !old.listing.equals(listingId) || old.cents != expectedCents)

@@ -357,4 +357,94 @@ class FragmentMarketTest {
     for (String value : List.of("-2", "1025", "1.0", "1e2", "", "01", " 2", "2147483648"))
       assertThrows(IllegalArgumentException.class, () -> FragmentMarket.stock(value));
   }
+
+  @Test
+  void retirementBlocksNewCommerceAndOldRequestReplayWithoutCharging() throws Exception {
+    var m = new Money();
+    var g = new Goods();
+    var path = temp.resolve("retired");
+    UUID listingId, purchaseId = UUID.randomUUID();
+    try (var e = new FragmentMarket(path, m, g)) {
+      var listing = e.list(UUID.randomUUID(), author, template, 1, 12345, 10);
+      listingId = listing.id();
+      assertEquals("COMPLETE", e.buy(purchaseId, buyer, listingId, 12345).state());
+      e.retire();
+      e.retire();
+      assertFalse(e.listing(listingId).active());
+      assertEquals(9, e.listing(listingId).stock());
+      assertTrue(e.listings(0).isEmpty());
+      for (var operation :
+          List.<org.junit.jupiter.api.function.Executable>of(
+              () -> e.list(UUID.randomUUID(), author, template, 1, 12345),
+              () -> e.stock(UUID.randomUUID(), listingId, author, 10),
+              () -> e.buy(UUID.randomUUID(), UUID.randomUUID(), listingId, 12345),
+              () -> e.buy(purchaseId, buyer, listingId, 12345))) {
+        assertEquals(
+            FragmentMarket.RETIRED_MESSAGE,
+            assertThrows(IllegalArgumentException.class, operation).getMessage());
+      }
+      assertEquals(1, m.debits);
+      assertEquals(1, g.grants.size());
+      assertEquals(12345, e.balance(author));
+    }
+    try (var e = new FragmentMarket(path, m, g)) {
+      e.retire();
+      assertFalse(e.listing(listingId).active());
+      assertEquals(1, e.purchases(buyer, 0).size());
+      assertEquals("COMPLETE", e.order(purchaseId).state());
+      var withdrawal = UUID.randomUUID();
+      assertEquals("PAID", e.withdraw(withdrawal, author).state());
+      e.withdraw(withdrawal, author);
+      assertEquals(0, e.balance(author));
+      assertEquals(1, m.deposits);
+      assertEquals(1, m.debits);
+    }
+  }
+
+  @Test
+  void retirementStillDeliversAlreadyPaidOrdersExactlyOnce() throws Exception {
+    var m = new Money();
+    var g = new Goods();
+    g.full = true;
+    try (var e = new FragmentMarket(temp.resolve("pending-retirement"), m, g)) {
+      var listing = e.list(UUID.randomUUID(), author, template, 1, 5500);
+      var order = e.buy(UUID.randomUUID(), buyer, listing.id(), 5500);
+      assertEquals("DEBITED", order.state());
+      e.retire();
+      e.recover(buyer);
+      assertEquals("DEBITED", e.order(order.id()).state());
+      g.full = false;
+      e.recover(buyer);
+      e.recover(buyer);
+      assertEquals("COMPLETE", e.order(order.id()).state());
+      assertEquals(1, g.grants.size());
+      assertEquals(1, m.debits);
+      assertEquals(5500, e.balance(author));
+      assertFalse(e.listing(listing.id()).active());
+    }
+  }
+
+  @Test
+  void retirementDoesNotRetryUnknownPaymentsOrPayouts() throws Exception {
+    var m = new Money();
+    m.unknown = true;
+    try (var e = new FragmentMarket(temp.resolve("review-retirement"), m, new Goods())) {
+      var listing = e.list(UUID.randomUUID(), author, template, 1, 6700);
+      var order = e.buy(UUID.randomUUID(), buyer, listing.id(), 6700);
+      e.retire();
+      e.recover(buyer);
+      assertEquals("REVIEW", e.order(order.id()).state());
+      assertEquals(1, m.debits);
+      assertEquals(0, e.balance(author));
+      e.resolve(order.id(), true, false);
+      assertEquals("COMPLETE", e.order(order.id()).state());
+      m.depositUnknown = true;
+      var id = UUID.randomUUID();
+      assertEquals("REVIEW", e.withdraw(id, author).state());
+      e.retire();
+      e.withdraw(id, author);
+      assertEquals(1, m.deposits);
+      assertEquals(1, m.debits);
+    }
+  }
 }

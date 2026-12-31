@@ -126,19 +126,44 @@ final class WorkshopSmoke {
           template.get("compressedMana").getAsDouble()
               == CompressionRules.discounted(template.get("mana").getAsDouble()),
           "compression uses validated 35 percent mana reduction");
-      request = q("list", id, 1);
-      request.addProperty("price", "100.00");
-      call(workshop, "action", player(seller), UUID.randomUUID(), request);
-      JsonObject buyerView = (JsonObject) call(workshop, "snapshot", player(buyer), 0, "");
-      JsonObject listing = buyerView.getAsJsonArray("listings").get(0).getAsJsonObject();
-      request = q("buy", listing.get("id").getAsString(), 1);
-      request.addProperty("cents", 10000);
+      // Seed one pre-retirement order in this disposable server only. The production
+      // service never exposes an unretire operation.
+      Object market = field(workshop, "market");
+      var retired = market.getClass().getDeclaredField("retired");
+      retired.setAccessible(true);
+      retired.setBoolean(market, false);
+      Object legacyListing =
+          call(market, "list", UUID.randomUUID(), seller, UUID.fromString(id), 1, 10000L);
+      UUID listingId = (UUID) call(legacyListing, "id");
       UUID order = UUID.randomUUID();
-      call(workshop, "action", player(buyer), order, request);
-      call(workshop, "action", player(buyer), order, request);
+      call(market, "buy", order, buyer, listingId, 10000L);
+      call(market, "retire");
+      check(
+          !(boolean) call(call(market, "listing", listingId), "active"),
+          "retirement deactivates pre-existing listings");
+      for (String action : List.of("list", "buy", "stock", "cancel")) {
+        try {
+          call(workshop, "action", player(buyer), UUID.randomUUID(), q(action, "malformed", 1));
+          throw new IllegalStateException("retired action accepted: " + action);
+        } catch (IllegalArgumentException expected) {
+          check(
+              expected.getMessage().contains("廃止"),
+              "old client action rejected before parsing: " + action);
+        }
+      }
+      JsonObject legacyQuery = new JsonObject();
+      legacyQuery.addProperty("view", 3);
+      var retiredView = (JsonObject) call(workshop, "snapshot", player(seller), 0, "", legacyQuery);
+      check(
+          retiredView.get("view").getAsInt() == 2
+              && retiredView.getAsJsonArray("listings").isEmpty(),
+          "old shop requests return management and no sale listings");
+      check(
+          retiredView.get("marketRetired").getAsBoolean() && !retiredView.has("marketStock"),
+          "capability reports retired shop and no stock controls");
       check(
           debit[0] == 1 && balances.get(buyer) == 900.0,
-          "real Vault service path debits once on request replay");
+          "legacy paid order is preserved without a second debit");
       check(
           ((List<?>) call(db, "storedFragments", buyer)).size() == 1,
           "purchased fragment delivered to buyer storage");
@@ -152,7 +177,7 @@ final class WorkshopSmoke {
         call(workshop, "action", player(buyer), UUID.randomUUID(), resale);
         throw new IllegalStateException("resale accepted");
       } catch (IllegalArgumentException expected) {
-        check(true, "buyer cannot resell author-bound template");
+        check(true, "all new sales remain blocked after retirement");
       }
       var trigger =
           new CircuitNode(
@@ -198,7 +223,8 @@ final class WorkshopSmoke {
       }
       call(workshop, "action", player(seller), UUID.randomUUID(), q("withdraw", "", 0));
       check(balances.get(seller) == 1100.0, "seller withdraws correct MONA through Vault");
-      test.getLogger().info("WORKSHOP_SMOKE_COMPLETE");
+      check(debit[0] == 1, "retired workshop never creates another charge");
+      test.getLogger().info("WORKSHOP_SMOKE_COMPLETE alpha54");
     } catch (Throwable e) {
       test.getLogger().log(java.util.logging.Level.SEVERE, "WORKSHOP_SMOKE_FAILED", e);
     } finally {

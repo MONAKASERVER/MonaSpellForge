@@ -1,5 +1,7 @@
 # MonaSpellForge
 
+alpha.54は魔術ショップを廃止します。販売・購入・価格・在庫のUIを削除し、サーバーでも新規取引を拒否します。既存購入品と未受取売上は保持し、「購入済み欠片」「旧取引・売上」から引き続き利用できます。回路圧縮・欠片管理・魔術発動は維持します。PaperとModの更新が必要です。[廃止範囲・データ保持・更新方法](docs/market-retirement-alpha54-ja.md)。以下は過去の更新履歴です。
+
 Paper alpha.53は、稼働中のHUD切替（sidebar / bossbar / actionbar / off）、プレイヤー別設定と連携用メタデータを引き継ぎ、alpha.52の剣復活・alpha.51のショップ在庫・alpha.50の表示改善をまとめた反映版です。
 
 Paper alpha.52は `/msf sword` による通常・カスタム剣への1枠の術式埋め込みと右クリック発動を復活させます。`/msf sword remove` で取り外せます。他の魔術装備は廃止を維持し、剣と通常選択魔術の二重発動を防ぎます。Paper側のみの更新です。[操作・復活範囲](docs/sword-restore-alpha52-ja.md)。

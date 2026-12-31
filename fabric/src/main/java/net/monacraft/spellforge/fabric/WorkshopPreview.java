@@ -57,7 +57,7 @@ final class WorkshopPreview {
                     d.addProperty("message", "");
                     d.addProperty("page", 0);
                     d.addProperty("management", true);
-                    d.addProperty("marketStock", true);
+                    d.addProperty("marketRetired", true);
                     d.addProperty("templateHasNext", false);
                     for (String key :
                         List.of(
@@ -71,7 +71,7 @@ final class WorkshopPreview {
                       j.addProperty("needs", String.join(" / ", r.fragments()));
                       d.getAsJsonArray("recipes").add(j);
                     }
-                    for (String key : List.of("circuits", "templates", "listings", "purchases")) {
+                    for (String key : List.of("circuits", "templates", "purchases")) {
                       JsonObject j = new JsonObject();
                       j.addProperty(
                           "id", key.equals("templates") ? projectId : UUID.randomUUID().toString());
@@ -92,7 +92,7 @@ final class WorkshopPreview {
                       j.addProperty("mana", 500);
                       j.addProperty("compressedMana", 325);
                       j.addProperty("error", "");
-                      j.addProperty("sellable", true);
+                      j.addProperty("sellable", false);
                       j.addProperty("price", "1000.00");
                       j.addProperty("cents", 100000);
                       j.addProperty("mine", false);
@@ -151,7 +151,7 @@ final class WorkshopPreview {
                       }
                       if (ticks == 15) click(c, "欠片管理");
                       if (ticks == 20) click(c, "神鳴追尾弾");
-                      if (ticks == 25) shot(c, "alpha45-manager.png");
+                      if (ticks == 25) shot(c, "alpha54-manager.png");
                       if (ticks == 30) click(c, "版履歴");
                       if (ticks == 35) {
                         check(
@@ -167,10 +167,10 @@ final class WorkshopPreview {
                             "history has separately selectable versions");
                         click(c, "神鳴追尾弾 v1");
                       }
-                      if (ticks == 40) shot(c, "alpha45-history.png");
+                      if (ticks == 40) shot(c, "alpha54-history.png");
                       if (ticks == 45) click(c, "新版を作成");
                       if (ticks == 50) click(c, "神鳴追尾弾");
-                      if (ticks == 55) shot(c, "alpha45-revise.png");
+                      if (ticks == 55) shot(c, "alpha54-revise.png");
                       if (ticks == 60) {
                         click(c, "新版を保存");
                         check(c.screen instanceof ConfirmScreen, "revision needs confirmation");
@@ -207,7 +207,7 @@ final class WorkshopPreview {
                                 "compact manager widgets do not overlap");
                           }
                       }
-                      if (ticks == 80) shot(c, "alpha45-manager-compact.png");
+                      if (ticks == 80) shot(c, "alpha54-manager-compact.png");
                       if (ticks == 85) click(c, "非表示");
                       if (ticks == 90) {
                         check(c.screen instanceof ConfirmScreen, "archive requires confirmation");
@@ -222,9 +222,9 @@ final class WorkshopPreview {
                             lastQuery.get("hidden").getAsBoolean(),
                             "hidden entries can be requested and restored");
                       }
-                      if (ticks == 105) click(c, "購入した欠片");
+                      if (ticks == 105) click(c, "購入済み欠片");
                       if (ticks == 110) click(c, "神鳴追尾弾");
-                      if (ticks == 115) shot(c, "alpha46-purchased.png");
+                      if (ticks == 115) shot(c, "alpha54-purchased.png");
                       if (ticks == 120) {
                         click(c, "配置 / 編集");
                         check(
@@ -235,39 +235,49 @@ final class WorkshopPreview {
                         check(
                             lastQuery.get("action").getAsString().equals("openPurchase"),
                             "placement never sends another payment request");
-                      if (ticks == 135) click(c, "欠片管理");
-                      if (ticks == 140) click(c, "神鳴追尾弾");
-                      if (ticks == 145) click(c, "在庫 無制限");
+                      if (ticks == 135) click(c, "旧取引・売上");
+                      if (ticks == 140) {
+                        shot(c, "alpha54-legacy-proceeds.png");
+                        click(c, "売上 1400.00 MONAを受取");
+                        check(
+                            c.screen instanceof ConfirmScreen,
+                            "legacy payout requires confirmation");
+                      }
+                      if (ticks == 145) click(c, "Yes");
                       if (ticks == 150) {
                         check(
-                            c.screen instanceof MarketStockScreen,
-                            "stock uses a dedicated input screen");
-                        var input =
-                            c.screen.children().stream()
-                                .filter(EditBox.class::isInstance)
-                                .map(EditBox.class::cast)
-                                .findFirst()
-                                .orElseThrow();
-                        input.setValue("1025");
-                        click(c, "適用");
-                        check(c.screen instanceof MarketStockScreen, "invalid stock cannot submit");
-                        input.setValue("1024");
-                        shot(c, "alpha51-stock-input.png");
+                            lastQuery.get("action").getAsString().equals("withdraw"),
+                            "legacy proceeds remain claimable");
+                        check(
+                            mutations == 3, "revision placement and payout are the only mutations");
+                        click(c, "欠片管理");
                       }
-                      if (ticks == 155) click(c, "適用");
+                      if (ticks == 155) {
+                        check(
+                            screen.children().stream().filter(EditBox.class::isInstance).count()
+                                == 1,
+                            "manager has only search input and no price or stock editor");
+                        check(
+                            screen.children().stream()
+                                .filter(Button.class::isInstance)
+                                .map(Button.class::cast)
+                                .noneMatch(b ->
+                                    Set.of("販売ショップ", "出品", "出品取消", "購入 / 取消")
+                                        .contains(b.getMessage().getString())),
+                            "retired commerce has no buttons");
+                        shot(c, "alpha54-manager-no-shop.png");
+                      }
                       if (ticks == 160) {
-                        check(c.screen == screen, "stock setting returns to manager");
-                        shot(c, "alpha51-stock-manager.png");
-                        click(c, "出品");
+                        screen = new ForgeWorkshopScreen(null, "preview", 3);
+                        c.setScreen(screen);
                       }
-                      if (ticks == 165) click(c, "Yes");
                       if (ticks == 170) {
                         check(
-                            lastQuery.get("action").getAsString().equals("list")
-                                && lastQuery.get("stock").getAsString().equals("1024"),
-                            "listing sends explicit finite stock");
+                            lastQuery.get("view").getAsInt() == 2,
+                            "legacy shop entry redirects to fragment management");
+                        check(mutations == 3, "legacy shop entry never sends a sale or payment");
                         org.slf4j.LoggerFactory.getLogger("MonaSpellForge")
-                            .info("WORKSHOP_UI_COMPLETE alpha51");
+                            .info("WORKSHOP_UI_COMPLETE alpha54");
                         c.stop();
                       }
                     } catch (Exception e) {

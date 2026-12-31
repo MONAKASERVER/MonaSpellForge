@@ -64,6 +64,7 @@ final class WorkshopService implements AutoCloseable {
                 custom.grantVirtual(owner, id, revision, token);
               }
             });
+    market.retire();
   }
 
   Circuit template(Player p, String id, List<OwnedFragment> owned) {
@@ -123,30 +124,10 @@ final class WorkshopService implements AutoCloseable {
       }
       case "archive", "restore" -> {
         custom.visibility(owner, uuid(q, "id"), action.equals("archive"));
-        return action.equals("archive") ? "一覧から非表示にしました。発動・配布済み欠片・出品には影響しません" : "一覧に戻しました";
+        return action.equals("archive") ? "一覧から非表示にしました。発動・配布済み欠片には影響しません" : "一覧に戻しました";
       }
-      case "list" -> {
-        market.list(
-            request,
-            owner,
-            uuid(q, "id"),
-            q.get("revision").getAsInt(),
-            FragmentMarket.price(text(q, "price")),
-            q.has("stock") ? FragmentMarket.stock(text(q, "stock")) : -1);
-        return "出品しました。売上は受取ボタンからMONAへ戻せます";
-      }
-      case "stock" -> {
-        market.stock(request, uuid(q, "id"), owner, FragmentMarket.stock(text(q, "stock")));
-        return "在庫を更新しました";
-      }
-      case "cancel" -> {
-        market.cancel(uuid(q, "id"), owner);
-        return "出品を取り下げました";
-      }
-      case "buy" -> {
-        var o = market.buy(request, owner, uuid(q, "id"), q.get("cents").getAsLong());
-        return "購入: " + state(o.state());
-      }
+      case "list", "stock", "cancel", "buy" ->
+          throw new IllegalArgumentException(FragmentMarket.RETIRED_MESSAGE);
       case "withdraw" -> {
         var o = market.withdraw(request, owner);
         return "売上受取: " + state(o.state());
@@ -173,12 +154,13 @@ final class WorkshopService implements AutoCloseable {
     int page = Math.clamp(requestedPage, 0, 100000);
     UUID owner = p.getUniqueId();
     int view = query.has("view") ? Math.clamp(query.get("view").getAsInt(), 0, 5) : -1;
-    if (text(query, "action").equals("revise") && message.startsWith("保存しました:")) {
+    if (view == 3) {
       view = 2;
       page = 0;
+      if (message.isBlank()) message = FragmentMarket.RETIRED_MESSAGE;
     }
-    if (text(query, "action").equals("buy")) {
-      view = 5;
+    if (text(query, "action").equals("revise") && message.startsWith("保存しました:")) {
+      view = 2;
       page = 0;
     }
     try {
@@ -191,6 +173,7 @@ final class WorkshopService implements AutoCloseable {
     data.addProperty("page", page);
     data.addProperty("view", view);
     data.addProperty("message", message);
+    data.addProperty("marketRetired", true);
     data.addProperty("proceeds", FragmentMarket.amount(market.balance(owner)));
     JsonArray recipes = new JsonArray();
     for (var r : StarterCircuitTemplates.ALL) {
@@ -242,40 +225,24 @@ final class WorkshopService implements AutoCloseable {
                 ? custom.managed(owner, page, hidden, search)
                 : custom.history(owner, UUID.fromString(project), page);
     data.addProperty("management", true);
-    data.addProperty("marketStock", true);
     data.addProperty("templateHasNext", managed.size() > 8);
     data.addProperty("project", project);
     data.addProperty("hidden", hidden);
     for (var t : managed.stream().limit(8).toList()) {
       JsonObject x = metadata(t);
-      x.addProperty("sellable", custom.saleReason(t).isBlank());
-      x.addProperty("saleReason", custom.saleReason(t));
+      x.addProperty("sellable", false);
+      x.addProperty("saleReason", FragmentMarket.RETIRED_MESSAGE);
       x.addProperty("owned", custom.ownedCount(owner, t.id(), t.revision()));
       x.addProperty("stored", custom.storedCount(owner, t.id(), t.revision()));
-      var listing = market.active(t.id(), t.revision());
-      x.addProperty("listingId", listing == null ? "" : listing.id().toString());
-      x.addProperty("listingStock", listing == null ? -1 : listing.stock());
-      x.addProperty("listingPrice", listing == null ? "" : FragmentMarket.amount(listing.cents()));
+      x.addProperty("listingId", "");
       x.addProperty("source", t.body().circuitId().toString());
       x.addProperty("sourceRevision", t.body().revision());
       x.addProperty("updated", t.body().updatedAt().toEpochMilli());
       templates.add(x);
     }
     data.add("templates", templates);
-    JsonArray listings = new JsonArray();
-    for (var l :
-        view == -1 || view == 3 ? market.listings(page) : List.<FragmentMarket.Listing>of()) {
-      var t = custom.get(l.template(), l.revision());
-      if (t == null) continue;
-      JsonObject x = metadata(t);
-      x.addProperty("id", l.id().toString());
-      x.addProperty("stock", l.stock());
-      x.addProperty("cents", l.cents());
-      x.addProperty("price", FragmentMarket.amount(l.cents()));
-      x.addProperty("mine", l.seller().equals(owner));
-      listings.add(x);
-    }
-    data.add("listings", listings);
+    // Keep an empty field for older clients, but never advertise a purchasable listing.
+    data.add("listings", new JsonArray());
     JsonArray orders = new JsonArray();
     for (var o : view == -1 || view == 4 ? market.orders(owner) : List.<FragmentMarket.Order>of()) {
       JsonObject x = new JsonObject();
